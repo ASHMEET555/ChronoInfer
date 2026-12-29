@@ -1,6 +1,9 @@
 # Isolated third-party reference repositories (never commit)
 references/
 
+# Local planning doc (do not push)
+Drafts_TwoClocks_Accelerated_Plan.md
+
 # Python / IDE / Colab artifacts
 __pycache__/
 *.py[cod]
