@@ -494,10 +494,12 @@ class ChronoInferEngine:
                 completed_uids.append(s.uid)
 
         # Process prefill outputs & update prefix cache
+        allow_prefix_store = self.cfg.prefix_store_when_decoding or len(decode_entries) == 0
         for s, take, will_finish, logit_pos in prefill_entries:
             s.cursor += take
             s.seq_pos += take
-            self._store_prefix_blocks(s)
+            if allow_prefix_store:
+                self._store_prefix_blocks(s)
             if will_finish:
                 tok_int = int(preds[logit_pos])
                 emit(s.request_id, tok_int)

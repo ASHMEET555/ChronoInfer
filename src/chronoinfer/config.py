@@ -25,6 +25,7 @@ class EngineConfig:
     use_prefix_cache: bool = True
     prefix_block_size: int = 16
     prefix_max_tokens: int = 4096
+    prefix_store_when_decoding: bool = False
 
     # Verified n-gram speculative decoding
     use_speculative: bool = True
@@ -34,7 +35,7 @@ class EngineConfig:
 
     # KV arena management
     arena_initial_capacity: int = 8192
-    compact_dead_threshold: int = 256
+    compact_dead_threshold: int = 1536
 
     # Numerical safety
     use_margin_guard: bool = False
