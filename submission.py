@@ -1,6 +1,15 @@
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Literal, Protocol, TypedDict
+
+_SRC_DIR = str(Path(__file__).resolve().parent / "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from chronoinfer.config import default_ablation_config, default_optimized_config
+from chronoinfer.engine import ChronoInferEngine
 
 if TYPE_CHECKING:
     from transformers import Qwen2ForCausalLM
@@ -25,5 +34,9 @@ class Context(Protocol):
 
 
 def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> Engine:
-    """Use context.target, context.device, context.eos_id and context.max_active."""
-    raise NotImplementedError("Implement the optimized and ablation variants.")
+    """Create a fresh ChronoInfer engine for the requested variant."""
+    if variant == "optimized":
+        return ChronoInferEngine(context, default_optimized_config())
+    if variant == "ablation":
+        return ChronoInferEngine(context, default_ablation_config())
+    raise ValueError(f"Unsupported variant: {variant!r}")
