@@ -67,6 +67,15 @@ def test_kv_arena_rollback_and_compaction() -> None:
     arena.compact({1})
     assert arena.used == 1 and arena.live_count == 1 and arena.owners == [1]
 
+    # Single active request with past_len > 0 and n_new > 1 MUST build explicit causal mask
+    arena.prepare_step([1, 1, 1], {1})
+    mask_dict = arena.build_attention_mask(past_len=1, n_new=3, single_live_uid=1)
+    assert mask_dict["full_attention"] is not None
+    assert mask_dict["full_attention"].shape == (1, 1, 3, 4)
+    assert mask_dict["full_attention"][0, 0, 0].tolist() == [True, True, False, False]
+    assert mask_dict["full_attention"][0, 0, 1].tolist() == [True, True, True, False]
+    assert mask_dict["full_attention"][0, 0, 2].tolist() == [True, True, True, True]
+
 
 def test_scheduler_aging_prevents_starvation() -> None:
     class _Req:

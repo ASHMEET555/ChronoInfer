@@ -158,7 +158,7 @@ class PackedKVArena:
     def build_attention_mask(self, past_len: int, n_new: int, single_live_uid: int | None) -> dict[str, torch.Tensor | None]:
         """Build 4D causal+owner boolean mask, or native causal fast-path when single clean owner."""
         total_kv = past_len + n_new
-        if single_live_uid is not None and self.live_count == past_len:
+        if single_live_uid is not None and self.live_count == past_len and (past_len == 0 or n_new == 1):
             return {"full_attention": None}
 
         all_owners = self.owners_gpu[:total_kv]
