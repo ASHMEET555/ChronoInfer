@@ -276,11 +276,31 @@ class ChronoInferEngine:
 
         decode_states = [s for s in self.active if s.next_input is not None]
         prefill_states = [s for s in self.active if s.cursor < len(s.prompt)]
-        prefill_plan = self.scheduler.plan_prefills(len(decode_states), prefill_states, self.step_count)
+
+        # Precompute speculative drafts so the cost-aware scheduler knows exact decode token load
+        allow_spec = self.cfg.use_speculative and not (
+            self.cfg.spec_only_when_no_prefill and len(prefill_states) > 0
+        )
+        drafts_by_uid: dict[int, list[int]] = {}
+        planned_decode_tokens = 0
+        for s in decode_states:
+            rem = s.budget - s.emitted
+            max_d = min(self.cfg.spec_max_draft, self.MAX_COMMITS_PER_STEP - 1, rem - 1)
+            draft = (
+                propose_ngram_draft(s.history, max_d, self.cfg.spec_ngram_size)
+                if allow_spec and max_d > 0
+                else []
+            )
+            drafts_by_uid[s.uid] = draft
+            planned_decode_tokens += 1 + len(draft)
+
+        prefill_plan = self.scheduler.plan_prefills(
+            len(decode_states), prefill_states, self.step_count, planned_decode_tokens=planned_decode_tokens
+        )
 
         # If packed hybrid is disabled (for ablation), run decode and prefill separately
         if not self.cfg.use_packed_hybrid and decode_states and prefill_plan:
-            self._run_packed_forward(decode_states, [], emit)
+            self._run_packed_forward(decode_states, [], emit, drafts_by_uid=drafts_by_uid)
             self._admit()
             rem_prefills = [s for s in self.active if s.cursor < len(s.prompt)]
             if rem_prefills:
@@ -294,7 +314,7 @@ class ChronoInferEngine:
                     self._admit()
             return
 
-        self._run_packed_forward(decode_states, prefill_plan, emit)
+        self._run_packed_forward(decode_states, prefill_plan, emit, drafts_by_uid=drafts_by_uid)
         self._admit()
 
     @torch.inference_mode()
@@ -303,6 +323,7 @@ class ChronoInferEngine:
         decode_states: list[RequestState],
         prefill_plan: list[tuple[RequestState, int]],
         emit: Callable[[str, int], None],
+        drafts_by_uid: dict[int, list[int]] | None = None,
     ) -> None:
         input_tokens: list[int] = []
         pos_ids: list[int] = []
@@ -318,14 +339,16 @@ class ChronoInferEngine:
         for s in decode_states:
             q_start = len(input_tokens)
             logit_start = len(keep_indices)
-            rem = s.budget - s.emitted
-            # Respect <= 8 commits/request/step: 1 base token + up to min(spec_max_draft, 7, rem-1)
-            max_d = min(self.cfg.spec_max_draft, self.MAX_COMMITS_PER_STEP - 1, rem - 1)
-            draft = (
-                propose_ngram_draft(s.history, max_d, self.cfg.spec_ngram_size)
-                if allow_spec and max_d > 0
-                else []
-            )
+            if drafts_by_uid is not None and s.uid in drafts_by_uid:
+                draft = drafts_by_uid[s.uid]
+            else:
+                rem = s.budget - s.emitted
+                max_d = min(self.cfg.spec_max_draft, self.MAX_COMMITS_PER_STEP - 1, rem - 1)
+                draft = (
+                    propose_ngram_draft(s.history, max_d, self.cfg.spec_ngram_size)
+                    if allow_spec and max_d > 0
+                    else []
+                )
             tokens = [s.next_input] + draft  # type: ignore[list-item]
             base_pos = s.seq_pos
             for offset, tok_id in enumerate(tokens):

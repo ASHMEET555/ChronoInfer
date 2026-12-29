@@ -34,6 +34,7 @@ class TwoClockScheduler:
         decode_count: int,
         prefill_states: list[SchedulableRequest],
         step_idx: int,
+        planned_decode_tokens: int = 0,
     ) -> list[tuple[SchedulableRequest, int]]:
         if not prefill_states:
             return []
@@ -44,10 +45,11 @@ class TwoClockScheduler:
                 self.idle_steps += 1
             else:
                 self.busy_steps += 1
-                if len(prefill_states) >= self.cfg.busy_queue_threshold:
-                    budget = self.cfg.busy_prefill_budget_high
-                else:
-                    budget = self.cfg.busy_prefill_budget_low
+                decode_toks = planned_decode_tokens if planned_decode_tokens > 0 else decode_count
+                budget = max(
+                    self.cfg.busy_min_prefill_budget,
+                    self.cfg.busy_step_token_cap - decode_toks,
+                )
         else:
             budget = self.cfg.fixed_prefill_budget
             if decode_count == 0:

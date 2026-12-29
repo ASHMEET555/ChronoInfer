@@ -14,11 +14,10 @@ class EngineConfig:
     # Two-clock adaptive scheduler
     use_adaptive_budget: bool = True
     idle_prefill_budget: int = 512
-    busy_prefill_budget_low: int = 96
-    busy_prefill_budget_high: int = 192
-    busy_queue_threshold: int = 2
+    busy_step_token_cap: int = 160
+    busy_min_prefill_budget: int = 96
     fixed_prefill_budget: int = 128
-    use_srpf_scheduling: bool = True
+    use_srpf_scheduling: bool = False
     aging_weight_tokens_per_step: int = 32
     max_prefill_reqs_per_step: int = 8
 

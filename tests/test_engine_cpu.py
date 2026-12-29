@@ -86,7 +86,7 @@ def test_scheduler_aging_prevents_starvation() -> None:
             self.admit_step = admit_step
             self.next_input = None
 
-    sched = TwoClockScheduler(EngineConfig(idle_prefill_budget=128, aging_weight_tokens_per_step=64, max_prefill_reqs_per_step=1))
+    sched = TwoClockScheduler(EngineConfig(use_srpf_scheduling=True, idle_prefill_budget=128, aging_weight_tokens_per_step=64, max_prefill_reqs_per_step=1))
     old_long = _Req(1, 512, admit_step=0)
     new_short = _Req(2, 128, admit_step=10)
     # At step 10, old_long effective = 512 - 640 = -128 < new_short effective = 128 -> old_long wins!

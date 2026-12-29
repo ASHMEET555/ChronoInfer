@@ -45,11 +45,10 @@ ABLATION_CONFIGS: dict[str, EngineConfig] = {
     "no_speculative": EngineConfig(use_speculative=False),
     "no_selective_lm_head": EngineConfig(use_selective_lm_head=False),
     "fixed_chunk_128": EngineConfig(use_adaptive_budget=False, fixed_prefill_budget=128),
-    "no_srpf_fifo": EngineConfig(use_srpf_scheduling=False),
+    "srpf_with_aging": EngineConfig(use_srpf_scheduling=True),
     "spec_k4": EngineConfig(spec_max_draft=4),
-    "busy_budget_128_192": EngineConfig(busy_prefill_budget_low=128, busy_prefill_budget_high=192),
-    "busy_budget_64_128": EngineConfig(busy_prefill_budget_low=64, busy_prefill_budget_high=128),
-    "margin_guard_on": EngineConfig(use_margin_guard=True, margin_guard_threshold=0.08),
+    "cap_144": EngineConfig(busy_step_token_cap=144),
+    "cap_176": EngineConfig(busy_step_token_cap=176),
 }
 
 
