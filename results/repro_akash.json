@@ -1,0 +1,17 @@
+{
+  "burst": {
+    "exact": "12/12",
+    "exact_frac": 1.0,
+    "p95_ttft_ms": 918.78,
+    "makespan_ms": 1564.3,
+    "peak_mib": 3084.43
+  },
+  "pressure": {
+    "exact": "12/12",
+    "exact_frac": 1.0,
+    "p95_ttft_ms": 1465.91,
+    "makespan_ms": 2110.37,
+    "peak_mib": 3084.87,
+    "p95_worst_gap_ms": 54.97
+  }
+}
