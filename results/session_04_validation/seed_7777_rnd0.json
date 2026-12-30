@@ -1,0 +1,8 @@
+{
+  "exact_count": 8,
+  "total_requests": 8,
+  "exact_fraction": 1.0,
+  "p95_ttft_ms": 1435.45,
+  "makespan_ms": 2784.8,
+  "peak_allocated_mib": 3723.75
+}

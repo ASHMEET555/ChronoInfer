@@ -1,0 +1,193 @@
+{
+  "timestamp_utc": "2026-12-30T23:02:49Z",
+  "gpu": "Tesla T4",
+  "runner_startup": {
+    "use_graphs": true,
+    "shadow_verified": true,
+    "fused_verified": true
+  },
+  "prompt_length_audit": [
+    {
+      "prompt_len": 1,
+      "decode_steps": 8,
+      "final_kv_len": 8,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 16,
+      "decode_steps": 8,
+      "final_kv_len": 23,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 127,
+      "decode_steps": 8,
+      "final_kv_len": 134,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 128,
+      "decode_steps": 16,
+      "final_kv_len": 143,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 129,
+      "decode_steps": 16,
+      "final_kv_len": 144,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 255,
+      "decode_steps": 16,
+      "final_kv_len": 270,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 256,
+      "decode_steps": 32,
+      "final_kv_len": 287,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 384,
+      "decode_steps": 32,
+      "final_kv_len": 415,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 512,
+      "decode_steps": 32,
+      "final_kv_len": 543,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    },
+    {
+      "prompt_len": 768,
+      "decode_steps": 64,
+      "final_kv_len": 831,
+      "tokens_exact": true,
+      "max_k_diff": 0.0,
+      "max_v_diff": 0.0,
+      "max_final_logit_diff": 0.0
+    }
+  ],
+  "all_lengths_exact": true,
+  "max_k_diff_overall": 0.0,
+  "max_v_diff_overall": 0.0,
+  "max_logit_diff_overall": 0.0,
+  "prefix_lifecycle": {
+    "r1_exact_64": true,
+    "r2_exact_64_after_prefix_hit": true,
+    "prefix_hits": 1,
+    "prefix_hit_tokens": 256
+  },
+  "fallback_audit": [
+    {
+      "config": "all_enabled",
+      "exact": true,
+      "stats": {
+        "steps": 17,
+        "decode_forwards": 15,
+        "prefill_forwards": 2,
+        "prefix_hits": 0,
+        "prefix_hit_tokens": 0,
+        "prompt_reuse_hits": 0,
+        "graphs_enabled": 1,
+        "shadow_verified": 1,
+        "fused_verified": 1,
+        "tail_graphs_captured": 0
+      }
+    },
+    {
+      "config": "no_fused_ops",
+      "exact": true,
+      "stats": {
+        "steps": 17,
+        "decode_forwards": 15,
+        "prefill_forwards": 2,
+        "prefix_hits": 0,
+        "prefix_hit_tokens": 0,
+        "prompt_reuse_hits": 0,
+        "graphs_enabled": 1,
+        "shadow_verified": 1,
+        "fused_verified": 0,
+        "tail_graphs_captured": 0
+      }
+    },
+    {
+      "config": "no_float32_shadow",
+      "exact": true,
+      "stats": {
+        "steps": 17,
+        "decode_forwards": 15,
+        "prefill_forwards": 2,
+        "prefix_hits": 0,
+        "prefix_hit_tokens": 0,
+        "prompt_reuse_hits": 0,
+        "graphs_enabled": 1,
+        "shadow_verified": 1,
+        "fused_verified": 1,
+        "tail_graphs_captured": 0
+      }
+    },
+    {
+      "config": "no_prealloc_kv",
+      "exact": true,
+      "stats": {
+        "steps": 17,
+        "decode_forwards": 15,
+        "prefill_forwards": 2,
+        "prefix_hits": 0,
+        "prefix_hit_tokens": 0,
+        "prompt_reuse_hits": 0,
+        "graphs_enabled": 1,
+        "shadow_verified": 1,
+        "fused_verified": 1,
+        "tail_graphs_captured": 0
+      }
+    },
+    {
+      "config": "no_graphs_eager_fallback",
+      "exact": true,
+      "stats": {
+        "steps": 17,
+        "decode_forwards": 15,
+        "prefill_forwards": 2,
+        "prefix_hits": 0,
+        "prefix_hit_tokens": 0,
+        "prompt_reuse_hits": 0,
+        "graphs_enabled": 0,
+        "shadow_verified": 0,
+        "fused_verified": 0,
+        "tail_graphs_captured": 0
+      }
+    }
+  ]
+}
