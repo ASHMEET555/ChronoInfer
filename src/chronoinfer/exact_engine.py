@@ -684,23 +684,18 @@ class ExactTwoClockEngine:
             self._run_prefill_chunk(prefilling[0], emit)
             return
 
-        # 2. Live-gap + admission-age prioritized active decoders
+        # 2. Age-ordered active decoders (oldest-admitted streams protected as primary cohort)
         now_ms = self._now_ms()
-        urgent_gap_ms = 0.85 * self.cfg.target_step_budget_ms
-        decoding.sort(
-            key=lambda r: (
-                0 if (now_ms - r.last_emit_ms) >= urgent_gap_ms else 1,
-                -(now_ms - r.last_emit_ms) if (now_ms - r.last_emit_ms) >= urgent_gap_ms else r.admit_ms,
-                r.uid,
-            )
-        )
+        decoding.sort(key=lambda r: (r.admit_ms, r.uid))
         primary_cap = max(1, self.max_active // 2)
         primary_decs = decoding[:primary_cap]
         secondary_decs = decoding[primary_cap:]
 
-        # Compute measured step headroom from live EWMA decode & chunk timings
+        # Compute measured step headroom from live primary inter-token gap + EWMA timings
+        max_primary_gap_ms = max((max(0.0, now_ms - r.last_emit_ms) for r in primary_decs), default=0.0)
+        gap_overshoot_ms = max(0.0, max_primary_gap_ms - self.cfg.target_step_budget_ms)
         est_decode_cost_ms = len(primary_decs) * max(self.ewma_decode_ms, 1.0)
-        headroom_ms = max(0.0, self.cfg.target_step_budget_ms - est_decode_cost_ms)
+        headroom_ms = max(0.0, self.cfg.target_step_budget_ms - est_decode_cost_ms - gap_overshoot_ms)
 
         # 3. Queue-saturated slot clearing: bound extra tokens by measured decode headroom
         if self.waiting and not prefilling:
@@ -725,7 +720,7 @@ class ExactTwoClockEngine:
 
         if prefilling:
             prefilling.sort(key=lambda r: (r.admit_ms, r.rem_prefill(), r.uid))
-            n_chunks = max(1, min(3, int(headroom_ms // max(self.ewma_chunk_ms, 1.0))))
+            n_chunks = max(1, min(2, int(headroom_ms // max(self.ewma_chunk_ms, 1.0))))
             for _ in range(n_chunks):
                 if not prefilling:
                     break

@@ -114,23 +114,29 @@ def test_section10_deadline_scheduler_uses_live_gap_and_ewma_cost():
             target_step_budget_ms=100.0,
         ),
     )
-    # Feed 3 requests so 2 become active decoders and 1 prefill waits
+    # Feed 2 requests: r0 (decoding) + r1 (256-token prefill = 2 chunks)
     emitted: list[tuple[str, int]] = []
     eng.step(
         [
             {"request_id": "r0", "prompt_ids": [1, 2], "output_tokens": 5},
-            {"request_id": "r1", "prompt_ids": [1, 2], "output_tokens": 5},
-            {"request_id": "r2", "prompt_ids": [1, 2], "output_tokens": 5},
+            {"request_id": "r1", "prompt_ids": [1] * 256, "output_tokens": 5},
         ],
         lambda rid, tok: emitted.append((rid, tok)),
     )
-    # Advance until all 3 are decoding
-    for _ in range(3):
-        eng.step([], lambda rid, tok: emitted.append((rid, tok)))
-    assert all(r.is_decoding() for r in eng.active)
-    # Artificially age r2's last_emit_ms so its live gap exceeds 0.85 * 100ms -> must be promoted!
-    eng.active[2].last_emit_ms = eng._now_ms() - 200.0
-    before = len(emitted)
+    # r0 is now decoding, r1 has 256 tokens left to prefill (2 chunks).
+    # With low ewma_chunk_ms=20 and zero gap overshoot, headroom = 100 - 18 = 82ms -> 2 chunks run!
+    eng.ewma_decode_ms = 18.0
+    eng.ewma_chunk_ms = 20.0
+    eng.active[0].last_emit_ms = eng._now_ms()
     eng.step([], lambda rid, tok: emitted.append((rid, tok)))
-    step_rids = [rid for rid, _ in emitted[before:]]
-    assert step_rids[0] == "r2", f"Expected urgent-gap request r2 first, got {step_rids}"
+    assert eng.prefill_forwards == 3  # 1 (r0) + 2 (r1 both chunks in one step)
+
+    # Now add r2 (256 tokens) and simulate live gap overshoot -> throttles to 1 chunk!
+    eng.step(
+        [{"request_id": "r2", "prompt_ids": [1] * 256, "output_tokens": 5}],
+        lambda rid, tok: emitted.append((rid, tok)),
+    )
+    eng.active[0].last_emit_ms = eng._now_ms() - 190.0  # 90ms overshoot -> headroom=0 -> 1 chunk
+    before_pf = eng.prefill_forwards
+    eng.step([], lambda rid, tok: emitted.append((rid, tok)))
+    assert eng.prefill_forwards - before_pf == 1
