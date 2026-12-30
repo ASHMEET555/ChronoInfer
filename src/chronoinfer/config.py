@@ -38,9 +38,14 @@ class EngineConfig:
     arena_initial_capacity: int = 8192
     compact_dead_threshold: int = 1536
 
-    # Numerical safety
+    # Numerical safety safeguards
     use_margin_guard: bool = False
-    margin_guard_threshold: float = 0.08
+    guard_final_prefill: bool = False
+    guard_decode: bool = False
+    guard_speculative: bool = False
+    guard_mode: str = "fast_b1"  # "fast_b1" or "full_oracle"
+    margin_guard_threshold: float = 0.05
+    prefill_margin_threshold: float = 0.05
 
     def to_dict(self) -> dict:
         return asdict(self)

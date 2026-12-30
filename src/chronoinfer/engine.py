@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -193,6 +194,13 @@ class ChronoInferEngine:
         self.spec_accepted: int = 0
         self.margin_guard_triggers: int = 0
         self.margin_guard_flips: int = 0
+        self.prefill_guard_triggers: int = 0
+        self.prefill_guard_flips: int = 0
+        self.decode_guard_triggers: int = 0
+        self.decode_guard_flips: int = 0
+        self.spec_guard_triggers: int = 0
+        self.spec_guard_flips: int = 0
+        self.guard_overhead_ms: float = 0.0
 
     def _live_uids(self) -> set[int]:
         return {s.uid for s in self.active}
@@ -226,11 +234,75 @@ class ChronoInferEngine:
             self.active.append(state)
             self._apply_prefix_cache(state)
 
+    @staticmethod
+    def _extract_cache_tensor(cache: Any, num_layers: int) -> torch.Tensor:
+        ks, vs = [], []
+        for l_idx in range(num_layers):
+            if hasattr(cache, "layers"):
+                ks.append(cache.layers[l_idx].keys)
+                vs.append(cache.layers[l_idx].values)
+            else:
+                ks.append(cache.key_cache[l_idx])
+                vs.append(cache.value_cache[l_idx])
+        return torch.stack([torch.stack(ks, dim=0), torch.stack(vs, dim=0)], dim=0)
+
     @torch.inference_mode()
-    def _verify_exact_single_token(self, state: RequestState, token_id: int, pos: int) -> int:
-        """Isolated B=1, M=1 verification forward for near-tie logits."""
+    def _reconstruct_oracle_prefill(self, state: RequestState) -> tuple[int, torch.Tensor]:
+        """Re-run state.prompt in exact B=1, 128-token-chunk oracle mode and return (tok, kv)."""
+        t0 = time.perf_counter()
+        past = None
+        pos = 0
+        n = len(state.prompt)
+        last_tok = 0
+        while pos < n:
+            end = min(pos + 128, n)
+            x = torch.tensor([state.prompt[pos:end]], dtype=torch.long, device=self.device)
+            out = self.model(input_ids=x, past_key_values=past, use_cache=True, return_dict=True)
+            past = out.past_key_values
+            if end == n:
+                last_tok = int(torch.argmax(out.logits[0, -1, :]).item())
+            pos = end
+        kv = self._extract_cache_tensor(past, self.arena.num_layers)
+        self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+        return last_tok, kv
+
+    @torch.inference_mode()
+    def _reconstruct_oracle_full_history(self, state: RequestState, up_to_history_len: int) -> tuple[int, torch.Tensor]:
+        """Reconstruct oracle-exact KV from prompt (128-chunks) + committed tokens (tokenwise).
+
+        `up_to_history_len` is the number of tokens in `state.history` (prompt + committed tokens)
+        whose last token is being fed as the current decode step input.
+        """
+        t0 = time.perf_counter()
+        past = None
+        pos = 0
+        n = len(state.prompt)
+        while pos < n:
+            end = min(pos + 128, n)
+            x = torch.tensor([state.prompt[pos:end]], dtype=torch.long, device=self.device)
+            out = self.model(input_ids=x, past_key_values=past, use_cache=True, return_dict=True)
+            past = out.past_key_values
+            pos = end
+        # Replay committed tokens one by one up to up_to_history_len
+        last_tok = int(torch.argmax(out.logits[0, -1, :]).item())
+        for h_idx in range(n, up_to_history_len):
+            tok_in = state.history[h_idx]
+            x = torch.tensor([[tok_in]], dtype=torch.long, device=self.device)
+            out = self.model(input_ids=x, past_key_values=past, use_cache=True, return_dict=True)
+            past = out.past_key_values
+            last_tok = int(torch.argmax(out.logits[0, -1, :]).item())
+        kv = self._extract_cache_tensor(past, self.arena.num_layers)
+        self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+        return last_tok, kv
+
+    @torch.inference_mode()
+    def _verify_exact_single_token(
+        self, state: RequestState, token_id: int, pos: int
+    ) -> tuple[int, torch.Tensor, torch.Tensor]:
+        """Isolated B=1, M=1 verification forward returning (exact_tok, new_k, new_v)."""
         from transformers import DynamicCache
 
+        t0 = time.perf_counter()
         kv = self.arena.extract_uid_kv(state.uid, max_tokens=pos)
         dc = DynamicCache()
         for l_idx in range(self.arena.num_layers):
@@ -241,10 +313,18 @@ class ChronoInferEngine:
             input_ids=x,
             position_ids=p,
             past_key_values=dc,
-            use_cache=False,
+            use_cache=True,
             return_dict=True,
         )
-        return int(torch.argmax(out.logits[0, -1, :]).item())
+        exact_tok = int(torch.argmax(out.logits[0, -1, :]).item())
+        ks, vs = [], []
+        for l_idx in range(self.arena.num_layers):
+            k_l = out.past_key_values.layers[l_idx].keys if hasattr(out.past_key_values, "layers") else out.past_key_values.key_cache[l_idx]
+            v_l = out.past_key_values.layers[l_idx].values if hasattr(out.past_key_values, "layers") else out.past_key_values.value_cache[l_idx]
+            ks.append(k_l[:, :, -1:, :])
+            vs.append(v_l[:, :, -1:, :])
+        self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+        return exact_tok, torch.stack(ks, dim=0), torch.stack(vs, dim=0)
 
     def step(self, arrivals: list[dict[str, Any]], emit: Callable[[str, int], None]) -> None:
         if self._fallback is not None:
@@ -382,7 +462,10 @@ class ChronoInferEngine:
         self.arena.prepare_step(new_uids, live)
         past_len = self.arena.used
 
-        single_uid = self.active[0].uid if len(self.active) == 1 else None
+        if past_len == 0 and all(u == new_uids[0] for u in new_uids):
+            single_uid: int | None = new_uids[0]
+        else:
+            single_uid = self.active[0].uid if len(self.active) == 1 else None
         attn_arg = self.arena.build_attention_mask(past_len, n_new, single_uid)
 
         x = torch.tensor([input_tokens], dtype=torch.long, device=self.device)
@@ -430,14 +513,24 @@ class ChronoInferEngine:
         else:
             self.prefill_forwards += 1
 
+        any_guard = (
+            self.cfg.use_margin_guard
+            or self.cfg.guard_final_prefill
+            or self.cfg.guard_decode
+            or self.cfg.guard_speculative
+        )
+        do_dec_guard = self.cfg.use_margin_guard or self.cfg.guard_decode
+        do_spec_guard = self.cfg.guard_speculative
+        do_prefill_guard = self.cfg.use_margin_guard or self.cfg.guard_final_prefill
+
         preds: list[int] = []
         margins: list[float] | None = None
         if selected_logits is not None:
-            if self.cfg.use_margin_guard:
+            if any_guard:
                 top2 = torch.topk(selected_logits, 2, dim=-1)
                 preds = top2.indices[:, 0].tolist()
                 margins = (top2.values[:, 0] - top2.values[:, 1]).tolist()
-                # Note: tie-breaking check when margin == 0 (topk may not guarantee lowest id on ties)
+                # Tie-breaking check when margin == 0 (topk may not guarantee lowest id on ties)
                 for idx_m, m in enumerate(margins):
                     if m == 0.0:
                         preds[idx_m] = int(torch.argmax(selected_logits[idx_m]).item())
@@ -448,26 +541,73 @@ class ChronoInferEngine:
         completed_uids: list[int] = []
         for s, draft, q_start, q_len, logit_start in decode_entries:
             self.spec_drafted += len(draft)
-            pred_slice = preds[logit_start : logit_start + q_len]
+            pred_slice = list(preds[logit_start : logit_start + q_len])
+            kv_replaced = False
 
-            # Optional margin guard on first decode token when packed with other tokens
+            # 1. Decode base-token guard (j = 0)
             if (
-                margins is not None
+                do_dec_guard
+                and margins is not None
                 and n_new > 1
                 and margins[logit_start] < self.cfg.margin_guard_threshold
             ):
+                self.decode_guard_triggers += 1
                 self.margin_guard_triggers += 1
-                exact_tok = self._verify_exact_single_token(s, s.next_input, s.seq_pos)  # type: ignore[arg-type]
-                if exact_tok != int(pred_slice[0]):
-                    self.margin_guard_flips += 1
-                    pred_slice = [exact_tok] + list(pred_slice[1:])
+                if self.cfg.guard_mode == "full_oracle":
+                    exact_tok, exact_kv = self._reconstruct_oracle_full_history(s, len(s.history))
+                    self.arena.replace_uid_kv(s.uid, exact_kv, live)
+                    kv_replaced = True
+                    if exact_tok != int(pred_slice[0]):
+                        self.decode_guard_flips += 1
+                        self.margin_guard_flips += 1
+                    pred_slice = [exact_tok]
+                else:
+                    exact_tok, exact_k, exact_v = self._verify_exact_single_token(
+                        s, s.next_input, s.seq_pos  # type: ignore[arg-type]
+                    )
+                    self.arena.overwrite_column(past_len + q_start, exact_k, exact_v)
+                    if exact_tok != int(pred_slice[0]):
+                        self.decode_guard_flips += 1
+                        self.margin_guard_flips += 1
+                        pred_slice[0] = exact_tok
 
             accepted = 0
-            for j in range(len(draft)):
-                if int(pred_slice[j]) == draft[j]:
-                    accepted += 1
-                else:
-                    break
+            if not kv_replaced:
+                for j in range(len(draft)):
+                    if int(pred_slice[j]) == draft[j]:
+                        accepted += 1
+                        # Verify next speculative prediction (j + 1) if guarded and near-tie
+                        if (
+                            do_spec_guard
+                            and margins is not None
+                            and margins[logit_start + j + 1] < self.cfg.margin_guard_threshold
+                        ):
+                            self.spec_guard_triggers += 1
+                            self.margin_guard_triggers += 1
+                            if self.cfg.guard_mode == "full_oracle":
+                                # Temporarily append accepted draft tokens to reconstruct exact history
+                                orig_len = len(s.history)
+                                s.history.extend(draft[:accepted])
+                                exact_tok, exact_kv = self._reconstruct_oracle_full_history(s, len(s.history))
+                                del s.history[orig_len:]
+                                self.arena.replace_uid_kv(s.uid, exact_kv, live)
+                                kv_replaced = True
+                                if exact_tok != int(pred_slice[j + 1]):
+                                    self.spec_guard_flips += 1
+                                    self.margin_guard_flips += 1
+                                pred_slice[j + 1] = exact_tok
+                                break
+                            else:
+                                exact_tok, exact_k, exact_v = self._verify_exact_single_token(
+                                    s, draft[j], s.seq_pos + j + 1
+                                )
+                                self.arena.overwrite_column(past_len + q_start + j + 1, exact_k, exact_v)
+                                if exact_tok != int(pred_slice[j + 1]):
+                                    self.spec_guard_flips += 1
+                                    self.margin_guard_flips += 1
+                                    pred_slice[j + 1] = exact_tok
+                    else:
+                        break
             self.spec_accepted += accepted
 
             new_tokens = draft[:accepted] + [int(pred_slice[accepted])]
@@ -483,8 +623,8 @@ class ChronoInferEngine:
             keep_cols = accepted + 1
             s.seq_pos += keep_cols
 
-            # Roll back rejected draft columns in O(1)
-            if keep_cols < q_len:
+            # Roll back rejected draft columns in O(1) (unless replace_uid_kv already replaced entire KV)
+            if not kv_replaced and keep_cols < q_len:
                 self.arena.mark_dead_range(past_len + q_start + keep_cols, past_len + q_start + q_len)
 
             if s.emitted < s.budget:
@@ -498,14 +638,29 @@ class ChronoInferEngine:
         for s, take, will_finish, logit_pos in prefill_entries:
             s.cursor += take
             s.seq_pos += take
-            if (
-                self.cfg.prefix_store_when_decoding
-                or no_decode
-                or (will_finish and len(s.prompt) <= self.cfg.prefix_store_on_finish_max_len)
-            ):
-                self._store_prefix_blocks(s)
             if will_finish:
                 tok_int = int(preds[logit_pos])
+                # Final-prefill numerical guard: reconstruct oracle-exact 128-chunk KV & token on near-tie
+                if (
+                    do_prefill_guard
+                    and margins is not None
+                    and margins[logit_pos] < self.cfg.prefill_margin_threshold
+                    and (attn_arg["full_attention"] is not None or len(s.prompt) > 128 or take != len(s.prompt))
+                ):
+                    self.prefill_guard_triggers += 1
+                    self.margin_guard_triggers += 1
+                    exact_tok, exact_kv = self._reconstruct_oracle_prefill(s)
+                    self.arena.replace_uid_kv(s.uid, exact_kv, live)
+                    if exact_tok != tok_int:
+                        self.prefill_guard_flips += 1
+                        self.margin_guard_flips += 1
+                        tok_int = exact_tok
+                if (
+                    self.cfg.prefix_store_when_decoding
+                    or no_decode
+                    or len(s.prompt) <= self.cfg.prefix_store_on_finish_max_len
+                ):
+                    self._store_prefix_blocks(s)
                 emit(s.request_id, tok_int)
                 s.history.append(tok_int)
                 s.emitted = 1
@@ -514,6 +669,8 @@ class ChronoInferEngine:
                 else:
                     s.next_input = None
                     completed_uids.append(s.uid)
+            elif self.cfg.prefix_store_when_decoding or no_decode:
+                self._store_prefix_blocks(s)
 
         if completed_uids:
             done_set = set(completed_uids)
@@ -539,4 +696,11 @@ class ChronoInferEngine:
             "arena_compactions": self.arena.compactions,
             "margin_guard_triggers": self.margin_guard_triggers,
             "margin_guard_flips": self.margin_guard_flips,
+            "prefill_guard_triggers": self.prefill_guard_triggers,
+            "prefill_guard_flips": self.prefill_guard_flips,
+            "decode_guard_triggers": self.decode_guard_triggers,
+            "decode_guard_flips": self.decode_guard_flips,
+            "spec_guard_triggers": self.spec_guard_triggers,
+            "spec_guard_flips": self.spec_guard_flips,
+            "guard_overhead_ms": round(self.guard_overhead_ms, 2),
         }
