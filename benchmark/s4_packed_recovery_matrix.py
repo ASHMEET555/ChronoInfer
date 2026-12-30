@@ -195,8 +195,8 @@ def main() -> None:
     ctx = SimpleNamespace(target=model, device=device, eos_id=int(model.config.eos_token_id), max_active=8)
 
     pub = json.loads(args.inputs.read_text(encoding="utf-8"))
-    burst_reqs = pub["burst"]["requests"]
-    press_reqs = pub["pressure"]["requests"]
+    burst_reqs = pub["burst"] if isinstance(pub["burst"], list) else pub["burst"]["requests"]
+    press_reqs = pub["pressure"] if isinstance(pub["pressure"], list) else pub["pressure"]["requests"]
     stage1_reqs = build_stage1_regression_workload(seed=7777)
 
     oracle_burst = compute_oracle_for_workload(model, device, burst_reqs)
