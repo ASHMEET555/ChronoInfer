@@ -37,9 +37,9 @@ class _IsolatedArenaView:
     def get_query_offset(self, layer_idx: int = 0) -> int:
         return self.past_len
 
-    def get_mask_sizes(self, cache_position: torch.Tensor, layer_idx: int = 0) -> tuple[int, int]:
-        kv_length = self.past_len + int(cache_position.shape[0])
-        return kv_length, 0
+    def get_mask_sizes(self, q_length: Any, layer_idx: int = 0) -> tuple[int, int]:
+        q_len = int(q_length) if isinstance(q_length, int) else int(q_length.shape[0])
+        return self.past_len + q_len, 0
 
     def update(
         self,
@@ -114,9 +114,9 @@ class PackedKVArena:
     def get_query_offset(self, layer_idx: int = 0) -> int:
         return self.used
 
-    def get_mask_sizes(self, cache_position: torch.Tensor, layer_idx: int = 0) -> tuple[int, int]:
-        kv_length = self.used + int(cache_position.shape[0])
-        return kv_length, 0
+    def get_mask_sizes(self, q_length: Any, layer_idx: int = 0) -> tuple[int, int]:
+        q_len = int(q_length) if isinstance(q_length, int) else int(q_length.shape[0])
+        return self.used + q_len, 0
 
     def _grow(self, min_capacity: int) -> None:
         new_cap = max(self.capacity * 2, min_capacity + 512)
