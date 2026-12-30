@@ -27,6 +27,7 @@ class ExactConfig:
     use_prompt_output_cache: bool = False  # Removed by default per Session 3 Contract Audit
     max_prefix_blocks: int = 32
     target_step_budget_ms: float = 105.0
+    secondary_starvation_ms: float = 450.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -712,11 +713,17 @@ class ExactTwoClockEngine:
                         self._run_decode_token(shortest, emit)
             return
 
-        # 4. Mixed phase: advance primary decoders once, then interleave prefill chunks
-        # scaled by measured headroom / ewma_chunk_ms.
+        # 4. Mixed phase: advance primary decoders once, promote at most one starved
+        # secondary decoder (general anti-starvation bound), then interleave prefill chunks.
         for r in primary_decs:
             if r.is_decoding():
                 self._run_decode_token(r, emit)
+
+        if secondary_decs:
+            starved = max(secondary_decs, key=lambda r: max(0.0, now_ms - r.last_emit_ms))
+            if (now_ms - starved.last_emit_ms) >= self.cfg.secondary_starvation_ms and starved.is_decoding():
+                self._run_decode_token(starved, emit)
+                headroom_ms = max(0.0, headroom_ms - max(self.ewma_decode_ms, 1.0))
 
         if prefilling:
             prefilling.sort(key=lambda r: (r.admit_ms, r.rem_prefill(), r.uid))
@@ -729,9 +736,9 @@ class ExactTwoClockEngine:
                 if not target_p.is_prefilling():
                     prefilling.pop(0)
         elif secondary_decs:
-            # No prefills left: advance secondary decoders within measured decode headroom
+            # No prefills left: advance remaining secondary decoders within measured headroom
             sec_cap = max(1, min(primary_cap, int(headroom_ms // max(self.ewma_decode_ms, 1.0)) + 1))
-            for r in secondary_decs[:sec_cap]:
+            for r in sorted(secondary_decs, key=lambda x: x.last_emit_ms)[:sec_cap]:
                 if r.is_decoding():
                     self._run_decode_token(r, emit)
 
