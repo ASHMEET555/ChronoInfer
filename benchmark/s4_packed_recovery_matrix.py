@@ -38,21 +38,40 @@ from chronoinfer.engine import ChronoInferEngine
 from chronoinfer.exact_engine import ExactConfig, ExactTwoClockEngine
 
 
-def build_stage1_regression_workload(seed: int = 7777) -> list[dict]:
-    """Reproduce the exact seed=7777 random_tokens_burst fixture containing rnd-0."""
+def build_stage1_regression_workload(tokenizer, seed: int = 9001) -> list[dict]:
+    """Use trace 0 (`t00_natural_burst`, known Phase 1 divergence r5@13) from stress_50."""
+    # Inline minimal generator matching benchmark/run_stress_50.py trace 0
     import random
 
+    prose = (
+        "Modern operating systems separate mechanism from policy so that schedulers can evolve "
+        "independently of low-level context switching. When I/O-bound interactive tasks share a "
+        "processor with CPU-bound batch jobs, priority inversion and tail-latency spikes emerge "
+        "unless preemption quanta remain tightly bounded. Historical time-sharing systems solved "
+        "this with multilevel feedback queues, aging counters, and dynamic quantum allocation. "
+        "In GPU inference servers, the exact same tension reappears between prompt prefill and "
+        "autoregressive token generation. Memory bandwidth limits single-token decode while "
+        "tensor cores saturate during long prompt ingestion. A poorly timed 768-token prompt can "
+        "freeze every active user stream for hundreds of milliseconds if the runtime lacks "
+        "chunked prefill or hybrid batching. Conversely, prioritizing decode unconditionally "
+        "starves newly arrived queries and explodes time-to-first-token percentiles. Careful "
+        "empirical profiling on the actual target accelerator reveals where kernel launch overhead "
+        "crosses over into compute saturation, guiding adaptive step budgets that protect both "
+        "responsiveness and total throughput without sacrificing deterministic greedy outputs."
+    )
     rng = random.Random(seed)
+    pool = tokenizer.encode(prose, add_special_tokens=False)
     reqs = []
-    for i in range(8):
-        plen = rng.choice([64, 128, 192, 256, 384, 512])
-        prompt = [rng.randint(10, 120000) for _ in range(plen)]
+    for i in range(10):
+        plen = rng.choice([96, 128, 135, 192, 256, 320])
+        start = rng.randint(0, max(0, len(pool) - 1))
+        seq = ((pool[start:] + pool[:start]) * ((plen // max(1, len(pool))) + 2))[:plen]
         reqs.append(
             {
-                "request_id": f"rnd-{i}",
-                "arrival_ms": 0.0 if i < 4 else float((i - 3) * 15),
-                "prompt_ids": prompt,
-                "output_tokens": 16,
+                "request_id": f"nat-{i}",
+                "arrival_ms": 0.0 if i < 6 else float((i - 5) * 15),
+                "prompt_ids": seq,
+                "output_tokens": 24,
             }
         )
     return reqs
@@ -191,13 +210,14 @@ def main() -> None:
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
+    tokenizer = AutoTokenizer.from_pretrained(TARGET, revision=TARGET_REVISION)
     model = Qwen2ForCausalLM.from_pretrained(TARGET, revision=TARGET_REVISION, dtype=dtype).to(device).eval()
     ctx = SimpleNamespace(target=model, device=device, eos_id=int(model.config.eos_token_id), max_active=8)
 
     pub = json.loads(args.inputs.read_text(encoding="utf-8"))
     burst_reqs = pub["burst"] if isinstance(pub["burst"], list) else pub["burst"]["requests"]
     press_reqs = pub["pressure"] if isinstance(pub["pressure"], list) else pub["pressure"]["requests"]
-    stage1_reqs = build_stage1_regression_workload(seed=7777)
+    stage1_reqs = build_stage1_regression_workload(tokenizer, seed=9001)
 
     oracle_burst = compute_oracle_for_workload(model, device, burst_reqs)
     oracle_press = compute_oracle_for_workload(model, device, press_reqs)
