@@ -8,8 +8,7 @@ _SRC_DIR = str(Path(__file__).resolve().parent / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from chronoinfer.config import default_ablation_config, default_optimized_config
-from chronoinfer.engine import ChronoInferEngine
+from chronoinfer.exact_engine import ExactConfig, ExactTwoClockEngine
 
 if TYPE_CHECKING:
     from transformers import Qwen2ForCausalLM
@@ -34,9 +33,15 @@ class Context(Protocol):
 
 
 def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> Engine:
-    """Create a fresh ChronoInfer engine for the requested variant."""
+    """Create a fresh bit-exact ChronoInfer engine for the requested variant.
+
+    - "optimized": Section-10-fixed ExactTwoClockEngine (verified FP32 decode shadow,
+      functional use_fused_ops flag, live-gap + EWMA headroom two-clock scheduler,
+      piecewise CUDA graphs, 128-aligned replay-local KV prefix cache).
+    - "ablation": Identical bit-exact execution engine with reference FIFO scheduling.
+    """
     if variant == "optimized":
-        return ChronoInferEngine(context, default_optimized_config())
+        return ExactTwoClockEngine(context, config=ExactConfig(use_two_clock_scheduler=True))
     if variant == "ablation":
-        return ChronoInferEngine(context, default_ablation_config())
+        return ExactTwoClockEngine(context, config=ExactConfig(use_two_clock_scheduler=False))
     raise ValueError(f"Unsupported variant: {variant!r}")
