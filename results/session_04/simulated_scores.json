@@ -1,0 +1,92 @@
+{
+  "seed": 51515,
+  "trials_per_trace": 3,
+  "exact_traces": 8,
+  "total_traces": 8,
+  "correctness_30": 30.0,
+  "burst_20": 20.0,
+  "pressure_20": 20.0,
+  "simulated_total_70": 70.0,
+  "traces": [
+    {
+      "name": "holdout_burst_0",
+      "is_pressure": false,
+      "all_exact": true,
+      "guard_passed": true,
+      "base_ttft_ms": 5693.91,
+      "opt_ttft_ms": 2151.85,
+      "speedup": 2.65,
+      "points_20": 20.0
+    },
+    {
+      "name": "holdout_burst_1",
+      "is_pressure": false,
+      "all_exact": true,
+      "guard_passed": true,
+      "base_ttft_ms": 4105.66,
+      "opt_ttft_ms": 1871.96,
+      "speedup": 2.19,
+      "points_20": 20.0
+    },
+    {
+      "name": "holdout_burst_2",
+      "is_pressure": false,
+      "all_exact": true,
+      "guard_passed": true,
+      "base_ttft_ms": 3487.35,
+      "opt_ttft_ms": 1588.65,
+      "speedup": 2.2,
+      "points_20": 20.0
+    },
+    {
+      "name": "holdout_burst_3",
+      "is_pressure": false,
+      "all_exact": true,
+      "guard_passed": true,
+      "base_ttft_ms": 4716.48,
+      "opt_ttft_ms": 2117.48,
+      "speedup": 2.23,
+      "points_20": 20.0
+    },
+    {
+      "name": "holdout_pressure_0",
+      "is_pressure": true,
+      "all_exact": true,
+      "guard_passed": true,
+      "base_gap_ms": 414.19,
+      "opt_gap_ms": 114.04,
+      "speedup": 3.63,
+      "points_20": 20.0
+    },
+    {
+      "name": "holdout_pressure_1",
+      "is_pressure": true,
+      "all_exact": true,
+      "guard_passed": true,
+      "base_gap_ms": 479.52,
+      "opt_gap_ms": 121.63,
+      "speedup": 3.94,
+      "points_20": 20.0
+    },
+    {
+      "name": "holdout_pressure_2",
+      "is_pressure": true,
+      "all_exact": true,
+      "guard_passed": true,
+      "base_gap_ms": 370.01,
+      "opt_gap_ms": 126.95,
+      "speedup": 2.91,
+      "points_20": 20.0
+    },
+    {
+      "name": "holdout_pressure_3",
+      "is_pressure": true,
+      "all_exact": true,
+      "guard_passed": true,
+      "base_gap_ms": 397.34,
+      "opt_gap_ms": 122.66,
+      "speedup": 3.24,
+      "points_20": 20.0
+    }
+  ]
+}

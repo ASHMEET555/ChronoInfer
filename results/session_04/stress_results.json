@@ -1,0 +1,67 @@
+{
+  "m1_no_speculative_10trace_stress": {
+    "seed": 7777,
+    "exact_traces": 7,
+    "total_traces": 10,
+    "exact_requests": 97,
+    "total_requests": 100,
+    "mismatches": [
+      {
+        "trace": 0,
+        "exact": "9/10",
+        "first_mismatch": {
+          "request_id": "s0-r1",
+          "pos": 0,
+          "got": 1,
+          "want": 220
+        }
+      },
+      {
+        "trace": 1,
+        "exact": "9/10",
+        "first_mismatch": {
+          "request_id": "s1-r9",
+          "pos": 0,
+          "got": 220,
+          "want": 63
+        }
+      },
+      {
+        "trace": 4,
+        "exact": "9/10",
+        "first_mismatch": {
+          "request_id": "s4-r9",
+          "pos": 3,
+          "got": 1,
+          "want": 322
+        }
+      }
+    ]
+  },
+  "s10_verification": {
+    "fused_on_stats": {
+      "steps": 0,
+      "decode_forwards": 0,
+      "prefill_forwards": 0,
+      "prefix_hits": 0,
+      "prefix_hit_tokens": 0,
+      "prompt_reuse_hits": 0,
+      "graphs_enabled": 1,
+      "shadow_verified": 1,
+      "fused_verified": 1,
+      "tail_graphs_captured": 0
+    },
+    "fused_off_stats": {
+      "steps": 0,
+      "decode_forwards": 0,
+      "prefill_forwards": 0,
+      "prefix_hits": 0,
+      "prefix_hit_tokens": 0,
+      "prompt_reuse_hits": 0,
+      "graphs_enabled": 1,
+      "shadow_verified": 1,
+      "fused_verified": 0,
+      "tail_graphs_captured": 0
+    }
+  }
+}

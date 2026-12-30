@@ -1,0 +1,12 @@
+config_name,engine_kind,s1_exact,burst_exact,burst_p95_ttft_ms,burst_makespan_ms,burst_forwards,burst_peak_mib,press_exact,press_p95_gap_ms,press_p95_ttft_ms,press_makespan_ms,press_forwards,press_peak_mib,spec_accepted_b,spec_drafted_b
+M0_s1_original_packed,packed,9/10,12/12,756.27,1489.25,34,3279.9,12/12,53.95,1596.36,2022.5,44,3223.0,167,169
+M1_no_speculative,packed,10/10,12/12,1056.57,2163.01,52,3322.2,12/12,59.52,1897.63,2809.29,59,3270.3,0,0
+M2_oracle_128_chunks,packed,10/10,12/12,1093.6,2066.04,44,3252.0,11/12,63.0,2141.37,2575.99,54,3237.5,167,169
+M3_isolated_prefill_packed_decode,packed,9/10,12/12,2203.37,2973.35,73,3251.3,12/12,126.93,4276.3,4755.57,101,3237.3,167,169
+M4_packed_prefill_exact_decode,packed,10/10,12/12,7673.54,13212.97,296,3337.5,12/12,478.12,13002.44,15615.97,349,3359.5,0,0
+M5_no_prefix_cache,packed,9/10,12/12,971.83,1615.32,35,3211.2,12/12,62.61,1922.61,2362.18,46,3211.2,167,169
+M6_native_causal_mask,packed,9/10,12/12,834.18,1593.98,34,3279.9,12/12,56.14,1742.29,2172.97,44,3223.0,167,169
+M7_persistent_arena_ref_shaped,packed,10/10,12/12,8054.65,13606.27,303,3288.0,12/12,434.98,14403.2,16376.94,360,3245.3,0,0
+M8_exact_spec_verify,packed,9/10,12/12,7956.86,10014.7,34,3309.0,12/12,833.31,8926.98,10198.07,44,3255.4,167,169
+M9_exact_fallback_s3b_fixed,exact,10/10,12/12,2599.73,5882.33,302,4167.0,12/12,128.05,6076.44,7239.39,360,5306.0,0,0
+M10_exact_fallback_no_fused,exact,10/10,12/12,2695.73,6201.26,302,4168.2,12/12,108.87,6321.77,7509.62,360,5306.8,0,0

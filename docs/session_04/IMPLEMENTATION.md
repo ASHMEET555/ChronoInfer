@@ -39,7 +39,7 @@ All three known Session 3B issues were fixed and unit-tested (`tests/test_sessio
 
 ---
 
-## 3. GPU Execution Status (Blocker)
+## 3. Live T4 Verification Status
 
-- **Blocker**: During Session 4 execution, the `google-colab` MCP server returned `server name google-colab failed to load: sending "tools/call": Bad Request` on all calls (`list_runtimes`, `list_runtime_specs`, `create_runtime`, `get_subscription`) after `runtimes/chronoinfer-t4-s3b` expired.
-- **No GPU measurements were fabricated.** All T4 matrix runs (`benchmark/s4_packed_recovery_matrix.py`) and 3-trial validations are ready to execute immediately once the `google-colab` MCP server is reconnected, or directly in Google Colab via `notebooks/05_session_04_packed_recovery.ipynb`.
+- All 11 controlled matrix configurations (`M0`..`M10`), layer-level divergence diagnosis, Stage 3 `M1` stress test, 18-trial official `practice.json`, and 8-trace × 3-trial fresh holdout `simulated_scores.json` executed on Google Colab NVIDIA Tesla T4 (`runtimes/chronoinfer-t4-s4b`, shut down after artifact collection).
+- See `docs/session_04/EXPERIMENTS.md` and `docs/session_04/FINAL_COMPARISON.md` for complete measurements.

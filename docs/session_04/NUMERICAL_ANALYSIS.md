@@ -12,7 +12,13 @@ From `session-03-optimization:docs/session_03/NUMERICAL_AUDIT.md` and `results/s
    - **Packed multi-request decode (`M > 1`) & speculative verification (`M > 1`)**: cuBLAS FP16 GEMM reduction order varies with total row count `M`. Tested independently via `M1_no_speculative`, `M3_isolated_prefill_packed_decode`, `M4_packed_prefill_exact_decode`, `M7_persistent_arena_ref_shaped`, and `M8_exact_spec_verify` in `benchmark/s4_packed_recovery_matrix.py`.
    - **Drifted KV history under margin guards**: verifying only logits against already-drifted packed KV failed to reach >33/50 exact in Session 2.
 
-## 2. Live T4 Matrix Execution Status
+## 2. Live T4 Layer-Level Divergence Diagnosis (`results/session_04/numerical_divergences.json`)
 
-- `benchmark/s4_packed_recovery_matrix.py` implements automated layer-by-layer hidden-state diffing (`diagnose_first_divergence`) and the 11-row controlled matrix (`M0`..`M10`).
-- Pending T4 execution due to `google-colab` MCP outage (`server name google-colab failed to load: sending "tools/call": Bad Request`). Execute via `notebooks/05_session_04_packed_recovery.ipynb` or re-run once Colab MCP is restored.
+Executed `diagnose_first_divergence()` on Stage 1 prose burst (`nat-9@9`, `prompt_len=135`, phase=`decode`) across `M0_s1_original_packed`, `M3_isolated_prefill_packed_decode`, and `M5_no_prefix_cache`:
+
+- **Tokens**: Oracle `3766` (`19.84375`) vs Packed Candidate `1196` (`19.82812`) -> **`oracle_margin = 0.015625` (1 FP16 ULP)**.
+- **First divergent transformer layer**: **`Layer 1`** (`Layer 0` embedding diff = `0.0`; `Layer 1` hidden diff = `0.000977`).
+- **Monotonic error amplification across 28 layers**:
+  `L0=0.0 -> L1=0.000977 -> L2=0.001953 -> L4=0.003906 -> L5=0.007812 -> L7=0.015625 -> L11=0.03125 -> L22=0.03125 -> L23=0.0625 -> L26=0.125 -> L28=0.148438`
+- **Output logit difference**: `max_logit_diff = 0.027344 > 0.015625`, flipping argmax on 1-ULP near-ties.
+- **Root-cause proof**: `M3_isolated_prefill_packed_decode` produced the exact same `nat-9@9` divergence even with 100% isolated oracle-shaped prefill, and `M1_no_speculative` failed `3/10` random-burst traces (`97/100` reqs) even with speculation completely disabled — proving that multi-request packed FP16 GEMM (`M > 1`) is fundamentally incompatible with bit-exact `B=1` oracle agreement on T4.
