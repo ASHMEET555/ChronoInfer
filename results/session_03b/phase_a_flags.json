@@ -1,0 +1,622 @@
+{
+  "timestamp_utc": "2026-12-30T17:32:27.547561+00:00",
+  "baseline": {
+    "pub_burst": {
+      "exact_count": 12,
+      "total_requests": 12,
+      "exact_fraction": 1.0,
+      "p95_ttft_ms": 8179.82,
+      "makespan_ms": 12049.12,
+      "peak_allocated_mib": 3071.02
+    },
+    "pub_pressure": {
+      "exact_count": 12,
+      "total_requests": 12,
+      "exact_fraction": 1.0,
+      "p95_ttft_ms": 12715.53,
+      "makespan_ms": 14158.47,
+      "peak_allocated_mib": 3080.75,
+      "p95_worst_gap_ms": 393.35
+    },
+    "val_burst_3": {
+      "exact_count": 10,
+      "total_requests": 10,
+      "exact_fraction": 1.0,
+      "p95_ttft_ms": 3780.25,
+      "makespan_ms": 8149.17,
+      "peak_allocated_mib": 3056.8
+    },
+    "hold_burst_4": {
+      "exact_count": 8,
+      "total_requests": 8,
+      "exact_fraction": 1.0,
+      "p95_ttft_ms": 2257.21,
+      "makespan_ms": 6928.77,
+      "peak_allocated_mib": 3054.07
+    }
+  },
+  "configs": {
+    "v2_baseline_legacy_sched": {
+      "config": {
+        "use_graphs": true,
+        "use_tail_graphs": false,
+        "max_tail_graphs": 16,
+        "use_prealloc_kv": false,
+        "use_float32_shadow": false,
+        "use_two_clock_scheduler": true,
+        "use_deadline_scheduler": false,
+        "use_prefix_cache": true,
+        "use_prompt_output_cache": false,
+        "max_prefix_blocks": 32
+      },
+      "workloads": {
+        "pub_burst": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 2730.98,
+          "makespan_ms": 6859.47,
+          "peak_allocated_mib": 3160.96,
+          "speedup": 3.0,
+          "stats": {
+            "steps": 74,
+            "decode_forwards": 276,
+            "prefill_forwards": 26,
+            "prefix_hits": 2,
+            "prefix_hit_tokens": 512,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "pub_pressure": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 6577.72,
+          "makespan_ms": 8430.93,
+          "peak_allocated_mib": 3469.76,
+          "p95_worst_gap_ms": 119.61,
+          "speedup": 3.29,
+          "stats": {
+            "steps": 80,
+            "decode_forwards": 308,
+            "prefill_forwards": 52,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "val_burst_3": {
+          "exact_count": 10,
+          "total_requests": 10,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 2325.48,
+          "makespan_ms": 4572.79,
+          "peak_allocated_mib": 3165.84,
+          "speedup": 1.63,
+          "stats": {
+            "steps": 49,
+            "decode_forwards": 178,
+            "prefill_forwards": 24,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "hold_burst_4": {
+          "exact_count": 8,
+          "total_requests": 8,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 1121.87,
+          "makespan_ms": 4245.76,
+          "peak_allocated_mib": 3133.46,
+          "speedup": 2.01,
+          "stats": {
+            "steps": 65,
+            "decode_forwards": 168,
+            "prefill_forwards": 19,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        }
+      }
+    },
+    "A1_deadline_sched_only": {
+      "config": {
+        "use_graphs": true,
+        "use_tail_graphs": false,
+        "max_tail_graphs": 16,
+        "use_prealloc_kv": false,
+        "use_float32_shadow": false,
+        "use_two_clock_scheduler": true,
+        "use_deadline_scheduler": true,
+        "use_prefix_cache": true,
+        "use_prompt_output_cache": false,
+        "max_prefix_blocks": 32
+      },
+      "workloads": {
+        "pub_burst": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 4637.68,
+          "makespan_ms": 6795.09,
+          "peak_allocated_mib": 3162.89,
+          "speedup": 1.76,
+          "stats": {
+            "steps": 71,
+            "decode_forwards": 276,
+            "prefill_forwards": 26,
+            "prefix_hits": 2,
+            "prefix_hit_tokens": 512,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "pub_pressure": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 5381.79,
+          "makespan_ms": 8513.07,
+          "peak_allocated_mib": 3446.27,
+          "p95_worst_gap_ms": 315.96,
+          "speedup": 1.24,
+          "stats": {
+            "steps": 80,
+            "decode_forwards": 308,
+            "prefill_forwards": 52,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "val_burst_3": {
+          "exact_count": 10,
+          "total_requests": 10,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 1998.58,
+          "makespan_ms": 4581.28,
+          "peak_allocated_mib": 3165.42,
+          "speedup": 1.89,
+          "stats": {
+            "steps": 53,
+            "decode_forwards": 178,
+            "prefill_forwards": 24,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "hold_burst_4": {
+          "exact_count": 8,
+          "total_requests": 8,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 1090.24,
+          "makespan_ms": 4271.6,
+          "peak_allocated_mib": 3129.82,
+          "speedup": 2.07,
+          "stats": {
+            "steps": 74,
+            "decode_forwards": 168,
+            "prefill_forwards": 19,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        }
+      }
+    },
+    "A2_prealloc_kv_only": {
+      "config": {
+        "use_graphs": true,
+        "use_tail_graphs": false,
+        "max_tail_graphs": 16,
+        "use_prealloc_kv": true,
+        "use_float32_shadow": false,
+        "use_two_clock_scheduler": true,
+        "use_deadline_scheduler": false,
+        "use_prefix_cache": true,
+        "use_prompt_output_cache": false,
+        "max_prefix_blocks": 32
+      },
+      "workloads": {
+        "pub_burst": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 2707.01,
+          "makespan_ms": 6797.81,
+          "peak_allocated_mib": 3165.86,
+          "speedup": 3.02,
+          "stats": {
+            "steps": 74,
+            "decode_forwards": 276,
+            "prefill_forwards": 26,
+            "prefix_hits": 2,
+            "prefix_hit_tokens": 512,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "pub_pressure": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 6618.06,
+          "makespan_ms": 8477.87,
+          "peak_allocated_mib": 3488.86,
+          "p95_worst_gap_ms": 122.16,
+          "speedup": 3.22,
+          "stats": {
+            "steps": 80,
+            "decode_forwards": 308,
+            "prefill_forwards": 52,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "val_burst_3": {
+          "exact_count": 10,
+          "total_requests": 10,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 2317.98,
+          "makespan_ms": 4581.48,
+          "peak_allocated_mib": 3176.53,
+          "speedup": 1.63,
+          "stats": {
+            "steps": 49,
+            "decode_forwards": 178,
+            "prefill_forwards": 24,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "hold_burst_4": {
+          "exact_count": 8,
+          "total_requests": 8,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 1133.14,
+          "makespan_ms": 4303.38,
+          "peak_allocated_mib": 3139.47,
+          "speedup": 1.99,
+          "stats": {
+            "steps": 65,
+            "decode_forwards": 168,
+            "prefill_forwards": 19,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        }
+      }
+    },
+    "A3_prealloc_kv_plus_f32_shadow": {
+      "config": {
+        "use_graphs": true,
+        "use_tail_graphs": false,
+        "max_tail_graphs": 16,
+        "use_prealloc_kv": true,
+        "use_float32_shadow": true,
+        "use_two_clock_scheduler": true,
+        "use_deadline_scheduler": false,
+        "use_prefix_cache": true,
+        "use_prompt_output_cache": false,
+        "max_prefix_blocks": 32
+      },
+      "workloads": {
+        "pub_burst": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 2575.86,
+          "makespan_ms": 6460.62,
+          "peak_allocated_mib": 4150.46,
+          "speedup": 3.18,
+          "stats": {
+            "steps": 74,
+            "decode_forwards": 276,
+            "prefill_forwards": 26,
+            "prefix_hits": 2,
+            "prefix_hit_tokens": 512,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "pub_pressure": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 6321.82,
+          "makespan_ms": 7985.25,
+          "peak_allocated_mib": 5289.55,
+          "p95_worst_gap_ms": 118.07,
+          "speedup": 3.33,
+          "stats": {
+            "steps": 80,
+            "decode_forwards": 308,
+            "prefill_forwards": 52,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "val_burst_3": {
+          "exact_count": 10,
+          "total_requests": 10,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 2208.04,
+          "makespan_ms": 4370.83,
+          "peak_allocated_mib": 4048.66,
+          "speedup": 1.71,
+          "stats": {
+            "steps": 49,
+            "decode_forwards": 178,
+            "prefill_forwards": 24,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        },
+        "hold_burst_4": {
+          "exact_count": 8,
+          "total_requests": 8,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 1073.49,
+          "makespan_ms": 4071.93,
+          "peak_allocated_mib": 3954.28,
+          "speedup": 2.1,
+          "stats": {
+            "steps": 65,
+            "decode_forwards": 168,
+            "prefill_forwards": 19,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 0
+          }
+        }
+      }
+    },
+    "A4_tail_graphs_only": {
+      "config": {
+        "use_graphs": true,
+        "use_tail_graphs": true,
+        "max_tail_graphs": 16,
+        "use_prealloc_kv": false,
+        "use_float32_shadow": false,
+        "use_two_clock_scheduler": true,
+        "use_deadline_scheduler": false,
+        "use_prefix_cache": true,
+        "use_prompt_output_cache": false,
+        "max_prefix_blocks": 32
+      },
+      "workloads": {
+        "pub_burst": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 2709.67,
+          "makespan_ms": 6809.0,
+          "peak_allocated_mib": 3170.03,
+          "speedup": 3.02,
+          "stats": {
+            "steps": 74,
+            "decode_forwards": 276,
+            "prefill_forwards": 26,
+            "prefix_hits": 2,
+            "prefix_hit_tokens": 512,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 1
+          }
+        },
+        "pub_pressure": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 6656.62,
+          "makespan_ms": 8504.71,
+          "peak_allocated_mib": 3478.65,
+          "p95_worst_gap_ms": 130.47,
+          "speedup": 3.01,
+          "stats": {
+            "steps": 80,
+            "decode_forwards": 308,
+            "prefill_forwards": 52,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 1
+          }
+        },
+        "val_burst_3": {
+          "exact_count": 10,
+          "total_requests": 10,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 2433.39,
+          "makespan_ms": 4688.14,
+          "peak_allocated_mib": 3192.91,
+          "speedup": 1.55,
+          "stats": {
+            "steps": 49,
+            "decode_forwards": 178,
+            "prefill_forwards": 24,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 3
+          }
+        },
+        "hold_burst_4": {
+          "exact_count": 8,
+          "total_requests": 8,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 1183.98,
+          "makespan_ms": 4356.96,
+          "peak_allocated_mib": 3162.46,
+          "speedup": 1.91,
+          "stats": {
+            "steps": 65,
+            "decode_forwards": 168,
+            "prefill_forwards": 19,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 4
+          }
+        }
+      }
+    },
+    "A5_all_phase_a_combined": {
+      "config": {
+        "use_graphs": true,
+        "use_tail_graphs": true,
+        "max_tail_graphs": 16,
+        "use_prealloc_kv": true,
+        "use_float32_shadow": true,
+        "use_two_clock_scheduler": true,
+        "use_deadline_scheduler": true,
+        "use_prefix_cache": true,
+        "use_prompt_output_cache": false,
+        "max_prefix_blocks": 32
+      },
+      "workloads": {
+        "pub_burst": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 4424.55,
+          "makespan_ms": 6394.59,
+          "peak_allocated_mib": 4184.37,
+          "speedup": 1.85,
+          "stats": {
+            "steps": 71,
+            "decode_forwards": 276,
+            "prefill_forwards": 26,
+            "prefix_hits": 2,
+            "prefix_hit_tokens": 512,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 4
+          }
+        },
+        "pub_pressure": {
+          "exact_count": 12,
+          "total_requests": 12,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 5248.65,
+          "makespan_ms": 7955.79,
+          "peak_allocated_mib": 4734.87,
+          "p95_worst_gap_ms": 277.54,
+          "speedup": 1.42,
+          "stats": {
+            "steps": 78,
+            "decode_forwards": 308,
+            "prefill_forwards": 52,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 4
+          }
+        },
+        "val_burst_3": {
+          "exact_count": 10,
+          "total_requests": 10,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 1759.65,
+          "makespan_ms": 4305.57,
+          "peak_allocated_mib": 4065.31,
+          "speedup": 2.15,
+          "stats": {
+            "steps": 53,
+            "decode_forwards": 178,
+            "prefill_forwards": 24,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 4
+          }
+        },
+        "hold_burst_4": {
+          "exact_count": 8,
+          "total_requests": 8,
+          "exact_fraction": 1.0,
+          "p95_ttft_ms": 1089.06,
+          "makespan_ms": 4030.51,
+          "peak_allocated_mib": 3975.43,
+          "speedup": 2.07,
+          "stats": {
+            "steps": 74,
+            "decode_forwards": 168,
+            "prefill_forwards": 19,
+            "prefix_hits": 0,
+            "prefix_hit_tokens": 0,
+            "prompt_reuse_hits": 0,
+            "graphs_enabled": 1,
+            "shadow_verified": 1,
+            "tail_graphs_captured": 4
+          }
+        }
+      }
+    }
+  }
+}

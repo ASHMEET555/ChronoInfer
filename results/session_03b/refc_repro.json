@@ -1,0 +1,20 @@
+{
+  "init_warmup_s": 68.38,
+  "burst": {
+    "exact_count": 12,
+    "total_requests": 12,
+    "exact_fraction": 1.0,
+    "p95_ttft_ms": 1387.48,
+    "makespan_ms": 2345.4,
+    "peak_allocated_mib": 7943.66
+  },
+  "pressure": {
+    "exact_count": 12,
+    "total_requests": 12,
+    "exact_fraction": 1.0,
+    "p95_ttft_ms": 2807.24,
+    "makespan_ms": 3523.04,
+    "peak_allocated_mib": 8007.0,
+    "p95_worst_gap_ms": 88.85
+  }
+}
