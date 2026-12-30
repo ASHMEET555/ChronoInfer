@@ -1,0 +1,11 @@
+configuration,burst_exact,burst_p95_ttft_ms,burst_makespan_ms,burst_speedup,pressure_exact,pressure_p95_gap_ms,pressure_p95_ttft_ms,pressure_makespan_ms,pressure_speedup,peak_vram_mib,guard_passed
+optimized,1.0,912.73,1762.72,8.26,1.0,54.15,1671.0,2069.9,5.4,3222.96,True
+official_ablation_no_adaptive_sched,1.0,1083.88,1948.3,6.95,0.9166666666666666,51.32,1978.18,2356.85,5.69,3264.69,False
+no_packed_hybrid,1.0,1411.88,2377.19,5.34,1.0,88.99,2759.52,3167.79,3.28,3330.91,True
+no_prefix_cache,1.0,912.6,1770.23,8.26,1.0,52.35,1720.79,2127.99,5.58,3211.25,True
+no_speculative,1.0,1372.11,2642.92,5.49,1.0,60.8,1955.89,2786.16,4.81,3270.28,True
+no_selective_lm_head,1.0,943.51,1800.53,7.99,1.0,56.97,1768.95,2180.49,5.13,3350.48,True
+fixed_chunk_128,1.0,1132.65,2158.37,6.65,0.9166666666666666,59.25,2063.7,2476.09,4.93,3253.25,False
+srpf_with_aging,1.0,844.47,1454.87,8.92,1.0,52.92,1659.1,2072.66,5.52,3222.96,True
+spec_k4,1.0,911.5,1786.23,8.27,1.0,60.84,1734.92,2196.66,4.8,3227.76,True
+cap_144,1.0,966.68,1799.93,7.79,1.0,53.09,1775.59,2176.9,5.5,3231.84,True
