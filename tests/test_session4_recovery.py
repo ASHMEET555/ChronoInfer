@@ -131,12 +131,11 @@ def test_section10_deadline_scheduler_uses_live_gap_and_ewma_cost():
     eng.step([], lambda rid, tok: emitted.append((rid, tok)))
     assert eng.prefill_forwards == 3  # 1 (r0) + 2 (r1 both chunks in one step)
 
-    # Now add r2 (256 tokens) and simulate live gap overshoot -> throttles to 1 chunk!
+    # Now add r2 (256 tokens) while r0 has live gap overshoot -> throttles to 1 chunk!
+    eng.active[0].last_emit_ms = eng._now_ms() - 190.0  # 90ms overshoot -> headroom=0 -> 1 chunk
+    before_pf = eng.prefill_forwards
     eng.step(
         [{"request_id": "r2", "prompt_ids": [1] * 256, "output_tokens": 5}],
         lambda rid, tok: emitted.append((rid, tok)),
     )
-    eng.active[0].last_emit_ms = eng._now_ms() - 190.0  # 90ms overshoot -> headroom=0 -> 1 chunk
-    before_pf = eng.prefill_forwards
-    eng.step([], lambda rid, tok: emitted.append((rid, tok)))
     assert eng.prefill_forwards - before_pf == 1
