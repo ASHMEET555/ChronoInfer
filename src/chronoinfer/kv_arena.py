@@ -5,6 +5,60 @@ from typing import Any
 import torch
 
 
+class _IsolatedArenaView:
+    """Single-request HF DynamicCache-compatible view backed by PackedKVArena.
+
+    Presents a contiguous [1, H_kv, seq_len, D] KV slice for one request so
+    `Qwen2ForCausalLM` executes with `attention_mask=None` (oracle-identical
+    SDPA kernel dispatch) while writing new KV columns back into the shared
+    preallocated arena.
+    """
+
+    def __init__(self, arena: PackedKVArena, uid: int, past_indices: list[int], new_start: int, n_new: int) -> None:
+        self.arena = arena
+        self.uid = uid
+        self.past_len = len(past_indices)
+        self.new_start = new_start
+        self.n_new = n_new
+        self._is_contiguous = (
+            self.past_len == 0
+            or (past_indices[-1] - past_indices[0] + 1 == self.past_len and past_indices[-1] + 1 == new_start)
+        )
+        self._contig_start = past_indices[0] if (self.past_len > 0 and self._is_contiguous) else new_start
+        self._past_idx_t = (
+            None
+            if (self._is_contiguous or self.past_len == 0)
+            else torch.tensor(past_indices, dtype=torch.long, device=arena.device)
+        )
+
+    def get_seq_length(self, layer_idx: int = 0) -> int:
+        return self.past_len
+
+    def update(
+        self,
+        key_states: torch.Tensor,
+        value_states: torch.Tensor,
+        layer_idx: int,
+        cache_kwargs: dict[str, Any] | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        start = self.new_start
+        end = start + self.n_new
+        self.arena.buf[0, layer_idx, :, :, start:end, :].copy_(key_states)
+        self.arena.buf[1, layer_idx, :, :, start:end, :].copy_(value_states)
+        if self._is_contiguous:
+            s0 = self._contig_start
+            return (
+                self.arena.buf[0, layer_idx, :, :, s0:end, :],
+                self.arena.buf[1, layer_idx, :, :, s0:end, :],
+            )
+        past_k = self.arena.buf[0, layer_idx, :, :, self._past_idx_t, :]
+        past_v = self.arena.buf[1, layer_idx, :, :, self._past_idx_t, :]
+        return (
+            torch.cat([past_k, key_states], dim=-2),
+            torch.cat([past_v, value_states], dim=-2),
+        )
+
+
 class PackedKVArena:
     """Preallocated contiguous KV arena for packed B=1 multi-request forward passes.
 
@@ -12,7 +66,7 @@ class PackedKVArena:
     Index 0 stores keys, index 1 stores values.
     Supports O(1) per-layer writes, O(1) speculative rollback by marking rejected
     columns as dead (owner = 0), GPU-resident owner tracking for fast 4D masks,
-    and lazy compaction.
+    isolated single-request reference-shaped views, and lazy compaction.
     """
 
     def __init__(
@@ -139,6 +193,17 @@ class PackedKVArena:
         idx = torch.tensor(indices, dtype=torch.long, device=self.device)
         return self.buf[:, :, :, :, idx, :].clone()
 
+    def uid_indices(self, uid: int) -> list[int]:
+        return [i for i, o in enumerate(self.owners[: self.used]) if o == uid]
+
+    def make_isolated_view(self, uid: int, n_new: int, live_uids: set[int]) -> _IsolatedArenaView:
+        """Reserve `n_new` columns for `uid` and return an isolated reference-shaped cache view."""
+        past_indices = self.uid_indices(uid)
+        self.prepare_step([uid] * n_new, live_uids)
+        # Re-read past_indices if ensure_capacity compacted the arena
+        past_indices = self.uid_indices(uid)
+        return _IsolatedArenaView(self, uid, past_indices, self.used, n_new)
+
     def prepare_step(self, new_uids: list[int], live_uids: set[int]) -> None:
         n = len(new_uids)
         self.ensure_capacity(n, live_uids)
@@ -155,10 +220,25 @@ class PackedKVArena:
         self.live_count += self.pending_new
         self.pending_new = 0
 
-    def build_attention_mask(self, past_len: int, n_new: int, single_live_uid: int | None) -> dict[str, torch.Tensor | None]:
-        """Build 4D causal+owner boolean mask, or native causal fast-path when single clean owner."""
+    def build_attention_mask(
+        self,
+        past_len: int,
+        n_new: int,
+        single_live_uid: int | None,
+        use_native_causal_mask: bool = False,
+    ) -> dict[str, torch.Tensor | None] | None:
+        """Build 4D causal+owner boolean mask, or native causal fast-path when single clean owner.
+
+        When `use_native_causal_mask=True` and a single active request owns every live
+        column in `[0, past_len)` with zero dead columns, returns plain `None` so
+        Transformers invokes the exact same `create_causal_mask` / SDPA dispatch as
+        the B=1 reference oracle for all `(past_len, n_new)` shapes.
+        """
         total_kv = past_len + n_new
-        if single_live_uid is not None and self.live_count == past_len and (past_len == 0 or n_new == 1):
+        is_single_clean = single_live_uid is not None and self.live_count == past_len
+        if use_native_causal_mask and is_single_clean:
+            return None
+        if is_single_clean and (past_len == 0 or n_new == 1):
             return {"full_attention": None}
 
         all_owners = self.owners_gpu[:total_kv]

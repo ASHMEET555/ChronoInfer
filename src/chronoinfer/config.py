@@ -5,11 +5,24 @@ from dataclasses import asdict, dataclass
 
 @dataclass(frozen=True)
 class EngineConfig:
-    """Configuration flags for ChronoInfer optimizations and ablations."""
+    """Configuration flags for ChronoInfer packed-hybrid optimizations and ablations.
+
+    Default values reproduce the original Session 1 (v1-public-best @ 24c0536)
+    packed hybrid configuration verbatim so every Session 4 mechanism can be
+    toggled and measured independently.
+    """
 
     # Core execution architecture
     use_packed_hybrid: bool = True
     use_selective_lm_head: bool = True
+
+    # Session 4 numerical-recovery & isolation controls
+    oracle_aligned_prefill_chunks: bool = False
+    isolate_prefill: bool = False
+    isolate_decode: bool = False
+    use_native_causal_mask: bool = False
+    use_persistent_arena_ref_shaped: bool = False
+    use_exact_spec_verify: bool = False
 
     # Two-clock adaptive scheduler
     use_adaptive_budget: bool = True

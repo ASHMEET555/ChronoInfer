@@ -189,8 +189,11 @@ class ChronoInferEngine:
         self.decode_forwards: int = 0
         self.prefill_forwards: int = 0
         self.mixed_forwards: int = 0
+        self.isolated_prefill_forwards: int = 0
+        self.isolated_decode_forwards: int = 0
         self.spec_drafted: int = 0
         self.spec_accepted: int = 0
+        self.spec_verify_fallbacks: int = 0
         self.margin_guard_triggers: int = 0
         self.margin_guard_flips: int = 0
 
@@ -298,6 +301,49 @@ class ChronoInferEngine:
             len(decode_states), prefill_states, self.step_count, planned_decode_tokens=planned_decode_tokens
         )
 
+        # Enforce exact 128-token oracle-aligned prefill chunk boundaries when enabled
+        if self.cfg.oracle_aligned_prefill_chunks and prefill_plan:
+            aligned_plan: list[tuple[RequestState, int]] = []
+            for s, take in prefill_plan:
+                chunk_rem = 128 - (s.cursor % 128)
+                prompt_rem = len(s.prompt) - s.cursor
+                aligned_take = min(chunk_rem, prompt_rem)
+                if aligned_take > 0:
+                    aligned_plan.append((s, aligned_take))
+                    # In oracle-aligned mode, execute one clean chunk per request per step
+                    break
+            prefill_plan = aligned_plan
+
+        # Reference-shaped persistent KV arena mode: isolated B=1 decode + isolated B=1 prefill
+        use_iso_dec = self.cfg.isolate_decode or self.cfg.use_persistent_arena_ref_shaped
+        use_iso_pre = self.cfg.isolate_prefill or self.cfg.use_persistent_arena_ref_shaped
+
+        if use_iso_dec or use_iso_pre:
+            if decode_states:
+                if use_iso_dec:
+                    self._run_isolated_decodes(decode_states, emit, drafts_by_uid=drafts_by_uid)
+                else:
+                    self._run_packed_forward(decode_states, [], emit, drafts_by_uid=drafts_by_uid)
+                self._admit()
+            rem_prefills = [s for s in self.active if s.cursor < len(s.prompt)]
+            if rem_prefills:
+                plan2 = self.scheduler.plan_prefills(
+                    sum(1 for s in self.active if s.next_input is not None),
+                    rem_prefills,
+                    self.step_count,
+                )
+                if self.cfg.oracle_aligned_prefill_chunks and plan2:
+                    s0 = plan2[0][0]
+                    take0 = min(128 - (s0.cursor % 128), len(s0.prompt) - s0.cursor)
+                    plan2 = [(s0, take0)] if take0 > 0 else []
+                if plan2:
+                    if use_iso_pre:
+                        self._run_isolated_prefills(plan2, emit, no_decode=(len(decode_states) == 0))
+                    else:
+                        self._run_packed_forward([], plan2, emit)
+                    self._admit()
+            return
+
         # If packed hybrid is disabled (for ablation), run decode and prefill separately
         if not self.cfg.use_packed_hybrid and decode_states and prefill_plan:
             self._run_packed_forward(decode_states, [], emit, drafts_by_uid=drafts_by_uid)
@@ -316,6 +362,130 @@ class ChronoInferEngine:
 
         self._run_packed_forward(decode_states, prefill_plan, emit, drafts_by_uid=drafts_by_uid)
         self._admit()
+
+    @torch.inference_mode()
+    def _run_isolated_prefills(
+        self,
+        prefill_plan: list[tuple[RequestState, int]],
+        emit: Callable[[str, int], None],
+        no_decode: bool,
+    ) -> None:
+        """Execute each prefill chunk as an isolated B=1 forward with attention_mask=None,
+        writing its exact KV directly into PackedKVArena."""
+        completed_uids: list[int] = []
+        for s, take in prefill_plan:
+            chunk = s.prompt[s.cursor : s.cursor + take]
+            if not chunk:
+                continue
+            live = self._live_uids()
+            view = self.arena.make_isolated_view(s.uid, len(chunk), live)
+            x = torch.tensor([chunk], dtype=torch.long, device=self.device)
+            will_finish = (s.cursor + len(chunk)) == len(s.prompt)
+            kwargs: dict[str, Any] = {
+                "input_ids": x,
+                "past_key_values": view,
+                "use_cache": True,
+                "return_dict": True,
+            }
+            if self.cfg.use_selective_lm_head:
+                kwargs["logits_to_keep"] = 1
+            res = self.model(**kwargs)
+            self.arena.commit_step()
+
+            self.forward_count += 1
+            self.prefill_forwards += 1
+            self.isolated_prefill_forwards += 1
+
+            s.cursor += len(chunk)
+            s.seq_pos += len(chunk)
+            if (
+                self.cfg.prefix_store_when_decoding
+                or no_decode
+                or (will_finish and len(s.prompt) <= self.cfg.prefix_store_on_finish_max_len)
+            ):
+                self._store_prefix_blocks(s)
+            if will_finish:
+                tok_int = int(torch.argmax(res.logits[0, -1, :]).item())
+                emit(s.request_id, tok_int)
+                s.history.append(tok_int)
+                s.emitted = 1
+                if s.emitted < s.budget:
+                    s.next_input = tok_int
+                else:
+                    s.next_input = None
+                    completed_uids.append(s.uid)
+
+        if completed_uids:
+            done_set = set(completed_uids)
+            for uid in done_set:
+                self.arena.release_uid(uid)
+            self.active = [s for s in self.active if s.uid not in done_set]
+
+    @torch.inference_mode()
+    def _run_isolated_decodes(
+        self,
+        decode_states: list[RequestState],
+        emit: Callable[[str, int], None],
+        drafts_by_uid: dict[int, list[int]] | None = None,
+    ) -> None:
+        """Execute each decoding request with an isolated B=1 forward (attention_mask=None)
+        backed by PackedKVArena."""
+        completed_uids: list[int] = []
+        for s in decode_states:
+            if s.next_input is None:
+                continue
+            draft = (
+                drafts_by_uid.get(s.uid, [])
+                if (drafts_by_uid is not None and self.cfg.use_speculative and not self.cfg.use_exact_spec_verify)
+                else []
+            )
+            tokens = [s.next_input] + draft
+            live = self._live_uids()
+            view = self.arena.make_isolated_view(s.uid, len(tokens), live)
+            past_start = self.arena.used
+            x = torch.tensor([tokens], dtype=torch.long, device=self.device)
+            res = self.model(input_ids=x, past_key_values=view, use_cache=True, return_dict=True)
+            self.arena.commit_step()
+
+            self.forward_count += 1
+            self.decode_forwards += 1
+            self.isolated_decode_forwards += 1
+            self.spec_drafted += len(draft)
+
+            preds = torch.argmax(res.logits[0], dim=-1).tolist()
+            accepted = 0
+            for j in range(len(draft)):
+                if int(preds[j]) == draft[j]:
+                    accepted += 1
+                else:
+                    break
+            self.spec_accepted += accepted
+
+            new_tokens = draft[:accepted] + [int(preds[accepted])]
+            rem = s.budget - s.emitted
+            new_tokens = new_tokens[:rem]
+            for tok in new_tokens:
+                tok_int = int(tok)
+                emit(s.request_id, tok_int)
+                s.history.append(tok_int)
+                s.emitted += 1
+
+            keep_cols = accepted + 1
+            s.seq_pos += keep_cols
+            if keep_cols < len(tokens):
+                self.arena.mark_dead_range(past_start + keep_cols, past_start + len(tokens))
+
+            if s.emitted < s.budget:
+                s.next_input = int(new_tokens[-1])
+            else:
+                s.next_input = None
+                completed_uids.append(s.uid)
+
+        if completed_uids:
+            done_set = set(completed_uids)
+            for uid in done_set:
+                self.arena.release_uid(uid)
+            self.active = [s for s in self.active if s.uid not in done_set]
 
     @torch.inference_mode()
     def _run_packed_forward(
@@ -383,7 +553,12 @@ class ChronoInferEngine:
         past_len = self.arena.used
 
         single_uid = self.active[0].uid if len(self.active) == 1 else None
-        attn_arg = self.arena.build_attention_mask(past_len, n_new, single_uid)
+        attn_arg = self.arena.build_attention_mask(
+            past_len,
+            n_new,
+            single_uid,
+            use_native_causal_mask=self.cfg.use_native_causal_mask,
+        )
 
         x = torch.tensor([input_tokens], dtype=torch.long, device=self.device)
         p = torch.tensor([pos_ids], dtype=torch.long, device=self.device)
@@ -462,6 +637,19 @@ class ChronoInferEngine:
                     self.margin_guard_flips += 1
                     pred_slice = [exact_tok] + list(pred_slice[1:])
 
+            # Optional exact speculative verification: check every draft position with B=1 M=1
+            if self.cfg.use_exact_spec_verify and len(draft) > 0:
+                verified_slice = list(pred_slice)
+                for j in range(len(tokens := [s.next_input] + draft)):
+                    exact_j = self._verify_exact_single_token(s, int(tokens[j]), s.seq_pos + j)  # type: ignore[arg-type]
+                    if exact_j != int(verified_slice[j]):
+                        self.spec_verify_fallbacks += 1
+                        verified_slice[j] = exact_j
+                        break
+                    if j < len(draft) and exact_j != draft[j]:
+                        break
+                pred_slice = verified_slice
+
             accepted = 0
             for j in range(len(draft)):
                 if int(pred_slice[j]) == draft[j]:
@@ -530,10 +718,13 @@ class ChronoInferEngine:
             "decode_forwards": self.decode_forwards,
             "prefill_forwards": self.prefill_forwards,
             "mixed_forwards": self.mixed_forwards,
+            "isolated_prefill_forwards": self.isolated_prefill_forwards,
+            "isolated_decode_forwards": self.isolated_decode_forwards,
             "idle_steps": self.scheduler.idle_steps,
             "busy_steps": self.scheduler.busy_steps,
             "spec_drafted": self.spec_drafted,
             "spec_accepted": self.spec_accepted,
+            "spec_verify_fallbacks": self.spec_verify_fallbacks,
             "prefix_hits": self.prefix_cache.hits if self.prefix_cache else 0,
             "prefix_hit_tokens": self.prefix_cache.hit_tokens if self.prefix_cache else 0,
             "arena_compactions": self.arena.compactions,
