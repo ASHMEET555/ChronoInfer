@@ -519,11 +519,12 @@ class ExactTwoClockEngine:
             # Still advance protected streams once to protect gap clock
             for r in protected:
                 self._run_decode_token(r, emit)
-            # Also give up to 4 extra tokens to the shortest-remaining request (strictly <=5 <=8/step)
+            # Slot-clearing boost: bound extra tokens by protected cohort size to keep gaps tight
             still_dec = [r for r in self.active if r.is_decoding()]
             if still_dec:
                 shortest = min(still_dec, key=lambda r: r.rem_tokens())
-                extra = min(4, shortest.rem_tokens())
+                max_extra = 1 if len(protected) >= 3 else 4
+                extra = min(max_extra, shortest.rem_tokens())
                 for _ in range(extra):
                     if shortest.is_decoding():
                         self._run_decode_token(shortest, emit)
