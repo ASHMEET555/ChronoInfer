@@ -276,7 +276,7 @@ def main() -> None:
         if ev_s1["exact_count"] < ev_s1["total_requests"] and len(divergences) < 3:
             for req in stage1_reqs:
                 rid = req["request_id"]
-                got = tr_s1["outputs"][rid]
+                got = tr_s1["token_ids"][rid]
                 orc = oracle_s1[rid]
                 if got != orc:
                     diag = diagnose_first_divergence(model, device, req, got, orc)
