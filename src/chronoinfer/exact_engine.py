@@ -54,6 +54,7 @@ class PiecewiseExactRunner:
         self._cos_table: torch.Tensor | None = None
         self._sin_table: torch.Tensor | None = None
         self._mask_cache: dict[tuple[int, int], torch.Tensor] = {}
+        self._pinned_refs: list[Any] = []
 
         if self.use_graphs:
             self._init_graphs()
@@ -180,6 +181,27 @@ class PiecewiseExactRunner:
         g_head = torch.cuda.CUDAGraph()
         with torch.cuda.graph(g_head, pool=graph_pool):
             run_head()
+
+        # Keep all graph-captured static buffers and handles alive for the lifetime of the runner!
+        self._pinned_refs.append(
+            (
+                graph_pool,
+                buf_ids,
+                buf_cos,
+                buf_sin,
+                buf_h,
+                buf_res,
+                buf_q,
+                buf_k,
+                buf_v,
+                buf_attn_out,
+                buf_logits,
+                g_embed,
+                g_pre,
+                g_post,
+                g_head,
+            )
+        )
 
         def forward_graph(
             ids_t: torch.Tensor,
