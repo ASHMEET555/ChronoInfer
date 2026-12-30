@@ -1,0 +1,1218 @@
+{
+  "timestamp_utc": "2026-12-30T10:57:21.203596+00:00",
+  "phase1_stress50_divergences_count": 17,
+  "phase1_divergences": [
+    {
+      "trace": "t00_natural_burst",
+      "category": "natural_burst",
+      "request_id": "t00_natural_burst-r5",
+      "prompt_len": 135,
+      "output_tokens": 24,
+      "first_div_pos": 13,
+      "phase": "decode",
+      "v1_got_tok": 855,
+      "oracle_want_tok": 8741,
+      "oracle_top5_ids": [
+        8741,
+        855,
+        30128,
+        10619,
+        81747
+      ],
+      "oracle_top5_vals": [
+        18.39062,
+        18.375,
+        18.26562,
+        17.84375,
+        17.70312
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        28809,
+        3171,
+        1405,
+        81747,
+        279,
+        22670,
+        13,
+        576,
+        6291,
+        374,
+        311,
+        990,
+        264
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": false,
+          "first_diff_pos": 13,
+          "got_at_div": 855
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 13,
+          "got_at_div": 855
+        },
+        "no_prefix_cache": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 8741
+        },
+        "no_packed_hybrid": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 8741
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t02_math_burst",
+      "category": "math_burst",
+      "request_id": "t02_math_burst-r9",
+      "prompt_len": 97,
+      "output_tokens": 16,
+      "first_div_pos": 7,
+      "phase": "decode",
+      "v1_got_tok": 284,
+      "oracle_want_tok": 323,
+      "oracle_top5_ids": [
+        323,
+        284,
+        374,
+        11,
+        28
+      ],
+      "oracle_top5_vals": [
+        22.6875,
+        22.67188,
+        21.17188,
+        20.07812,
+        19.1875
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        448,
+        21777,
+        421,
+        323,
+        1172,
+        421,
+        575
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 323
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 7,
+          "got_at_div": 284
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 7,
+          "got_at_div": 284
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 7,
+          "got_at_div": 284
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t06_edge_bounds_burst",
+      "category": "edge_bounds_burst",
+      "request_id": "t06_edge_bounds_burst-r5",
+      "prompt_len": 127,
+      "output_tokens": 64,
+      "first_div_pos": 46,
+      "phase": "decode",
+      "v1_got_tok": 102982,
+      "oracle_want_tok": 99795,
+      "oracle_top5_ids": [
+        102982,
+        101213,
+        99795,
+        45,
+        101312
+      ],
+      "oracle_top5_vals": [
+        16.75,
+        16.75,
+        16.75,
+        16.70312,
+        15.8125
+      ],
+      "oracle_margin": 0.0,
+      "oracle_history_before_div": [
+        72,
+        1853,
+        96893,
+        384,
+        650,
+        6,
+        94474,
+        15013,
+        11050,
+        68,
+        1853,
+        650,
+        6,
+        1113,
+        275,
+        7066,
+        5690,
+        1853,
+        71327,
+        2846,
+        3083,
+        64,
+        13,
+        220,
+        17,
+        15,
+        16,
+        23,
+        7948,
+        3837,
+        14444,
+        30317,
+        103932,
+        101080,
+        99593,
+        86402,
+        104210,
+        108260,
+        100674,
+        9370,
+        104949,
+        61437,
+        3837,
+        75882,
+        104949,
+        18493
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 99795
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 46,
+          "got_at_div": 101213
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 46,
+          "got_at_div": 102982
+        },
+        "no_packed_hybrid": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 99795
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t07_max_queue_24_burst",
+      "category": "max_queue_24_burst",
+      "request_id": "t07_max_queue_24_burst-r2",
+      "prompt_len": 64,
+      "output_tokens": 16,
+      "first_div_pos": 9,
+      "phase": "decode",
+      "v1_got_tok": 25,
+      "oracle_want_tok": 284,
+      "oracle_top5_ids": [
+        284,
+        25,
+        11,
+        549,
+        5084
+      ],
+      "oracle_top5_vals": [
+        23.96875,
+        23.95312,
+        22.20312,
+        18.45312,
+        18.20312
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        18640,
+        11,
+        6018,
+        60,
+        284,
+        5613,
+        286,
+        656,
+        16042
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 284
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 9,
+          "got_at_div": 25
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 9,
+          "got_at_div": 25
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 9,
+          "got_at_div": 25
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t10_natural_burst",
+      "category": "natural_burst",
+      "request_id": "t10_natural_burst-r0",
+      "prompt_len": 18,
+      "output_tokens": 4,
+      "first_div_pos": 0,
+      "phase": "final_prefill",
+      "v1_got_tok": 855,
+      "oracle_want_tok": 27035,
+      "oracle_top5_ids": [
+        27035,
+        855,
+        44792,
+        821,
+        7388
+      ],
+      "oracle_top5_vals": [
+        18.65625,
+        18.625,
+        18.5,
+        18.5,
+        18.125
+      ],
+      "oracle_margin": 0.03125,
+      "oracle_history_before_div": [],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 27035
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 0,
+          "got_at_div": 855
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 0,
+          "got_at_div": 855
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 0,
+          "got_at_div": 855
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t16_edge_bounds_burst",
+      "category": "edge_bounds_burst",
+      "request_id": "t16_edge_bounds_burst-r6",
+      "prompt_len": 128,
+      "output_tokens": 32,
+      "first_div_pos": 21,
+      "phase": "decode",
+      "v1_got_tok": 264,
+      "oracle_want_tok": 279,
+      "oracle_top5_ids": [
+        279,
+        264,
+        537,
+        4428,
+        6896
+      ],
+      "oracle_top5_vals": [
+        20.59375,
+        20.57812,
+        19.26562,
+        19.1875,
+        19.01562
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        13,
+        576,
+        6291,
+        374,
+        311,
+        855,
+        7559,
+        448,
+        264,
+        2613,
+        7162,
+        315,
+        11211,
+        11,
+        1221,
+        7162,
+        279,
+        2732,
+        13,
+        1096,
+        374
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 279
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 18,
+          "got_at_div": 3950
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 21,
+          "got_at_div": 264
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 21,
+          "got_at_div": 264
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t18_pressure_standard",
+      "category": "pressure_standard",
+      "request_id": "t18_pressure_standard-s1",
+      "prompt_len": 128,
+      "output_tokens": 48,
+      "first_div_pos": 30,
+      "phase": "decode",
+      "v1_got_tok": 7327,
+      "oracle_want_tok": 9054,
+      "oracle_top5_ids": [
+        9054,
+        7327,
+        11050,
+        30814,
+        11048
+      ],
+      "oracle_top5_vals": [
+        20.35938,
+        20.34375,
+        19.45312,
+        17.89062,
+        17.5625
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        1853,
+        23583,
+        23353,
+        6481,
+        72,
+        4094,
+        8759,
+        5652,
+        752,
+        638,
+        67813,
+        72,
+        1853,
+        1619,
+        16597,
+        6339,
+        384,
+        6500,
+        84648,
+        817,
+        12743,
+        554,
+        600,
+        683,
+        1512,
+        72,
+        20622,
+        72,
+        304,
+        33337
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 9054
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 30,
+          "got_at_div": 7327
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 30,
+          "got_at_div": 7327
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 30,
+          "got_at_div": 7327
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t27_max_queue_24_burst",
+      "category": "max_queue_24_burst",
+      "request_id": "t27_max_queue_24_burst-r12",
+      "prompt_len": 128,
+      "output_tokens": 24,
+      "first_div_pos": 7,
+      "phase": "decode",
+      "v1_got_tok": 81687,
+      "oracle_want_tok": 1766,
+      "oracle_top5_ids": [
+        1766,
+        81687,
+        2714,
+        75182,
+        79551
+      ],
+      "oracle_top5_vals": [
+        17.03125,
+        17.03125,
+        16.85938,
+        16.45312,
+        16.17188
+      ],
+      "oracle_margin": 0.0,
+      "oracle_history_before_div": [
+        68,
+        6395,
+        2341,
+        88581,
+        2030,
+        58052,
+        6395
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 1766
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 7,
+          "got_at_div": 81687
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 7,
+          "got_at_div": 81687
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 7,
+          "got_at_div": 81687
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t28_pressure_standard",
+      "category": "pressure_standard",
+      "request_id": "t28_pressure_standard-s2",
+      "prompt_len": 128,
+      "output_tokens": 48,
+      "first_div_pos": 18,
+      "phase": "decode",
+      "v1_got_tok": 1119,
+      "oracle_want_tok": 13,
+      "oracle_top5_ids": [
+        13,
+        1119,
+        315,
+        438,
+        11
+      ],
+      "oracle_top5_vals": [
+        22.53125,
+        22.53125,
+        22.46875,
+        22.14062,
+        21.95312
+      ],
+      "oracle_margin": 0.0,
+      "oracle_history_before_div": [
+        13,
+        576,
+        6291,
+        374,
+        311,
+        855,
+        7559,
+        448,
+        264,
+        2613,
+        7162,
+        315,
+        11211,
+        11,
+        1221,
+        7162,
+        279,
+        2732
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 13
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 18,
+          "got_at_div": 1119
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 18,
+          "got_at_div": 1119
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 21,
+          "got_at_div": 13
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t30_natural_burst",
+      "category": "natural_burst",
+      "request_id": "t30_natural_burst-r12",
+      "prompt_len": 183,
+      "output_tokens": 32,
+      "first_div_pos": 21,
+      "phase": "decode",
+      "v1_got_tok": 323,
+      "oracle_want_tok": 30128,
+      "oracle_top5_ids": [
+        30128,
+        323,
+        882,
+        4379,
+        7813
+      ],
+      "oracle_top5_vals": [
+        19.59375,
+        19.57812,
+        18.14062,
+        17.92188,
+        17.85938
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        22670,
+        374,
+        537,
+        4937,
+        3322,
+        311,
+        16895,
+        432,
+        304,
+        882,
+        13,
+        1205,
+        29614,
+        264,
+        501,
+        4842,
+        429,
+        42011,
+        83331,
+        855,
+        7559
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 30128
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 21,
+          "got_at_div": 323
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 21,
+          "got_at_div": 323
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 19,
+          "got_at_div": 23757
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t32_math_burst",
+      "category": "math_burst",
+      "request_id": "t32_math_burst-r5",
+      "prompt_len": 296,
+      "output_tokens": 24,
+      "first_div_pos": 23,
+      "phase": "decode",
+      "v1_got_tok": 5005,
+      "oracle_want_tok": 576,
+      "oracle_top5_ids": [
+        5005,
+        576,
+        11445,
+        8704,
+        1205
+      ],
+      "oracle_top5_vals": [
+        20.60938,
+        20.60938,
+        20.48438,
+        19.9375,
+        19.71875
+      ],
+      "oracle_margin": 0.0,
+      "oracle_history_before_div": [
+        282,
+        1155,
+        8,
+        284,
+        366,
+        84,
+        11,
+        348,
+        29,
+        488,
+        259,
+        9,
+        27,
+        84,
+        11,
+        575,
+        29,
+        481,
+        366,
+        85,
+        11,
+        348,
+        14276
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": false,
+          "first_diff_pos": 23,
+          "got_at_div": 5005
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 23,
+          "got_at_div": 5005
+        },
+        "no_prefix_cache": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 576
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 23,
+          "got_at_div": 5005
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t36_edge_bounds_burst",
+      "category": "edge_bounds_burst",
+      "request_id": "t36_edge_bounds_burst-r1",
+      "prompt_len": 2,
+      "output_tokens": 16,
+      "first_div_pos": 8,
+      "phase": "decode",
+      "v1_got_tok": 1156,
+      "oracle_want_tok": 2150,
+      "oracle_top5_ids": [
+        2150,
+        1156,
+        1887,
+        2114,
+        825
+      ],
+      "oracle_top5_vals": [
+        18.125,
+        18.10938,
+        18.03125,
+        18.01562,
+        17.82812
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        1852,
+        2150,
+        13,
+        576,
+        1156,
+        2150,
+        374,
+        279
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 2150
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 8,
+          "got_at_div": 1156
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 8,
+          "got_at_div": 1156
+        },
+        "no_packed_hybrid": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 2150
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t37_max_queue_24_burst",
+      "category": "max_queue_24_burst",
+      "request_id": "t37_max_queue_24_burst-r0",
+      "prompt_len": 128,
+      "output_tokens": 16,
+      "first_div_pos": 12,
+      "phase": "decode",
+      "v1_got_tok": 3716,
+      "oracle_want_tok": 89645,
+      "oracle_top5_ids": [
+        89645,
+        3716,
+        80504,
+        10550,
+        138332
+      ],
+      "oracle_top5_vals": [
+        16.14062,
+        16.125,
+        15.60156,
+        15.15625,
+        15.07031
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        1187,
+        40569,
+        11,
+        1187,
+        84090,
+        11,
+        1187,
+        89645,
+        8792,
+        20443,
+        379,
+        1187
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 89645
+        },
+        "no_speculative": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 89645
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 12,
+          "got_at_div": 3716
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 12,
+          "got_at_div": 3716
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t40_natural_burst",
+      "category": "natural_burst",
+      "request_id": "t40_natural_burst-r1",
+      "prompt_len": 722,
+      "output_tokens": 16,
+      "first_div_pos": 10,
+      "phase": "decode",
+      "v1_got_tok": 364,
+      "oracle_want_tok": 12256,
+      "oracle_top5_ids": [
+        12256,
+        364,
+        330,
+        6018,
+        9235
+      ],
+      "oracle_top5_vals": [
+        24.57812,
+        24.5625,
+        22.79688,
+        22.59375,
+        18.48438
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        6018,
+        510,
+        262,
+        897,
+        25,
+        607,
+        198,
+        262,
+        70452,
+        25
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 12256
+        },
+        "no_speculative": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 12256
+        },
+        "no_prefix_cache": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 12256
+        },
+        "no_packed_hybrid": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 12256
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t41_code_burst",
+      "category": "code_burst",
+      "request_id": "t41_code_burst-r0",
+      "prompt_len": 389,
+      "output_tokens": 24,
+      "first_div_pos": 22,
+      "phase": "decode",
+      "v1_got_tok": 37852,
+      "oracle_want_tok": 821,
+      "oracle_top5_ids": [
+        821,
+        37852,
+        1614,
+        3950,
+        12111
+      ],
+      "oracle_top5_vals": [
+        17.92188,
+        17.92188,
+        17.875,
+        17.78125,
+        17.75
+      ],
+      "oracle_margin": 0.0,
+      "oracle_history_before_div": [
+        576,
+        6291,
+        374,
+        311,
+        62552,
+        9934,
+        855,
+        7559,
+        323,
+        3078,
+        460,
+        46719,
+        47116,
+        304,
+        264,
+        24989,
+        11153,
+        13,
+        1096,
+        7460,
+        264,
+        501
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 821
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 22,
+          "got_at_div": 37852
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 22,
+          "got_at_div": 37852
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 22,
+          "got_at_div": 37852
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t44_random_burst",
+      "category": "random_burst",
+      "request_id": "t44_random_burst-r8",
+      "prompt_len": 460,
+      "output_tokens": 8,
+      "first_div_pos": 3,
+      "phase": "decode",
+      "v1_got_tok": 220,
+      "oracle_want_tok": 197,
+      "oracle_top5_ids": [
+        220,
+        197,
+        6567,
+        10236,
+        4891
+      ],
+      "oracle_top5_vals": [
+        8.99219,
+        8.99219,
+        7.51953,
+        7.4375,
+        7.41016
+      ],
+      "oracle_margin": 0.0,
+      "oracle_history_before_div": [
+        197,
+        197,
+        322
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": false,
+          "first_diff_pos": 3,
+          "got_at_div": 220
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 3,
+          "got_at_div": 220
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 3,
+          "got_at_div": 220
+        },
+        "no_packed_hybrid": {
+          "exact": false,
+          "first_diff_pos": 3,
+          "got_at_div": 220
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    },
+    {
+      "trace": "t49_pressure_varied_steady",
+      "category": "pressure_varied_steady",
+      "request_id": "t49_pressure_varied_steady-s1",
+      "prompt_len": 192,
+      "output_tokens": 36,
+      "first_div_pos": 13,
+      "phase": "decode",
+      "v1_got_tok": 855,
+      "oracle_want_tok": 28809,
+      "oracle_top5_ids": [
+        28809,
+        10619,
+        855,
+        4842,
+        12111
+      ],
+      "oracle_top5_vals": [
+        18.03125,
+        18.01562,
+        18.01562,
+        17.875,
+        17.64062
+      ],
+      "oracle_margin": 0.015625,
+      "oracle_history_before_div": [
+        35704,
+        525,
+        27647,
+        8580,
+        369,
+        279,
+        1790,
+        9934,
+        13,
+        362,
+        4285,
+        30128,
+        5980
+      ],
+      "isolation": {
+        "isolated_single_req": {
+          "exact": false,
+          "first_diff_pos": 13,
+          "got_at_div": 855
+        },
+        "no_speculative": {
+          "exact": false,
+          "first_diff_pos": 13,
+          "got_at_div": 855
+        },
+        "no_prefix_cache": {
+          "exact": false,
+          "first_diff_pos": 13,
+          "got_at_div": 855
+        },
+        "no_packed_hybrid": {
+          "exact": true,
+          "first_diff_pos": null,
+          "got_at_div": 28809
+        }
+      },
+      "root_cause_class": "fp16_near_tie_1_to_2_ulp"
+    }
+  ],
+  "phase2_cuda_graph_verification": [
+    {
+      "prompt_len": 1,
+      "final_kv_len": 8,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 16,
+      "final_kv_len": 23,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 127,
+      "final_kv_len": 134,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 128,
+      "final_kv_len": 135,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 129,
+      "final_kv_len": 136,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 255,
+      "final_kv_len": 262,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 256,
+      "final_kv_len": 263,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 384,
+      "final_kv_len": 391,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 512,
+      "final_kv_len": 519,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    },
+    {
+      "prompt_len": 768,
+      "final_kv_len": 775,
+      "tokens_exact": true,
+      "max_k_abs_diff": 0.0,
+      "max_v_abs_diff": 0.0,
+      "graphs_enabled": true
+    }
+  ],
+  "phase2_all_zero_kv_diff": true
+}
