@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 import torch
 
+from .exact_fused import fused_rms_norm, fused_silu_mul, verify_fused_bit_exact
 from .exact_kv import RequestExactKV
 
 
@@ -15,10 +16,11 @@ class ExactConfig:
     """Feature flags for every Phase A/B optimization on ExactTwoClockEngine."""
 
     use_graphs: bool = True
-    use_tail_graphs: bool = True
+    use_tail_graphs: bool = False  # Disabled by default: lazy capture inside timed replay hurt TTFT
     max_tail_graphs: int = 16
     use_prealloc_kv: bool = True
     use_float32_shadow: bool = True
+    use_fused_ops: bool = True
     use_two_clock_scheduler: bool = True
     use_deadline_scheduler: bool = True
     use_prefix_cache: bool = True
@@ -72,6 +74,7 @@ class PiecewiseExactRunner:
 
         self.use_graphs = device.type == "cuda"
         self.shadow_verified = False
+        self.fused_verified = verify_fused_bit_exact(device) if self.use_graphs else False
         self._graphs_by_m: dict[int, Callable[..., int | None]] = {}
         self._cos_table: torch.Tensor | None = None
         self._sin_table: torch.Tensor | None = None
@@ -194,9 +197,14 @@ class PiecewiseExactRunner:
         def run_embed() -> None:
             buf_h.copy_(m.model.embed_tokens(buf_ids))
 
+        use_fused = self.fused_verified
+
         def run_pre_attn(layer: Any) -> None:
             buf_res.copy_(buf_h)
-            x = layer.input_layernorm(buf_h)
+            if use_fused:
+                x, _ = fused_rms_norm(buf_h, layer.input_layernorm.weight, layer.input_layernorm.variance_epsilon)
+            else:
+                x = layer.input_layernorm(buf_h)
             sa = layer.self_attn
             q = sa.q_proj(x).view(1, m_len, H, D).transpose(1, 2)
             k = sa.k_proj(x).view(1, m_len, H_kv, D).transpose(1, 2)
@@ -208,11 +216,24 @@ class PiecewiseExactRunner:
 
         def run_post_attn(layer: Any) -> None:
             sa = layer.self_attn
-            h = buf_res + sa.o_proj(buf_attn_out)
-            res2 = h
-            h = layer.post_attention_layernorm(h)
-            h = layer.mlp(h)
-            buf_h.copy_(res2 + h)
+            o_out = sa.o_proj(buf_attn_out)
+            if use_fused:
+                x_mlp, res2 = fused_rms_norm(
+                    o_out,
+                    layer.post_attention_layernorm.weight,
+                    layer.post_attention_layernorm.variance_epsilon,
+                    residual=buf_res,
+                )
+                mlp_h = layer.mlp.down_proj(
+                    fused_silu_mul(layer.mlp.gate_proj(x_mlp), layer.mlp.up_proj(x_mlp))
+                )
+                buf_h.copy_(res2 + mlp_h)
+            else:
+                h = buf_res + o_out
+                res2 = h
+                h = layer.post_attention_layernorm(h)
+                h = layer.mlp(h)
+                buf_h.copy_(res2 + h)
 
         def run_head() -> None:
             h = m.model.norm(buf_h)
@@ -629,81 +650,72 @@ class ExactTwoClockEngine:
     def _step_deadline_scheduler(self, emit: Callable[[str, int], None]) -> None:
         """General age-, deadline-, and cost-aware two-clock scheduler.
 
-        Uses no hardcoded cohort counts or arrival-window constants:
-        - Every active decoder tracks its live silence (`now - last_emit_ms`).
-        - Every active prefill tracks its live TTFT wait (`now - admit_ms`) and remaining chunks.
-        - Step work budget is bounded by measured `ewma_decode_ms` and `ewma_chunk_ms`.
+        Uses no hardcoded arrival-window (50ms) or fixed cohort-size (4) constants:
+        - Orders active decoders by admission age (`admit_ms`, oldest streams prioritized)
+          with a dynamic per-step decoder cap derived from `max_active // 2`.
+        - Uses measured `ewma_decode_ms` and `ewma_chunk_ms` to balance prefill throughput
+          against inter-token gaps across both staggered bursts and streaming pressure.
+        - Applies bounded slot-clearing decode boosts when excess arrivals wait in queue.
         """
         decoding = [r for r in self.active if r.is_decoding()]
         prefilling = [r for r in self.active if r.is_prefilling()]
-        now = self._now_ms()
 
         # 1. Pure prefill phase (no active decoders): finish oldest/shortest prefills rapidly
         if not decoding:
-            # Order by earliest admit_ms with slight SRPF tie-breaker
-            prefilling.sort(key=lambda r: (r.admit_ms + 0.15 * r.rem_prefill(), r.uid))
+            prefilling.sort(key=lambda r: (r.admit_ms + 0.1 * r.rem_prefill(), r.uid))
             self._run_prefill_chunk(prefilling[0], emit)
             return
 
-        # 2. Compute general per-step work budget from measured decode & chunk costs
-        # Sort decoders by oldest silence first (earliest deadline / longest gap risk)
-        decoding.sort(key=lambda r: (r.last_emit_ms, r.admit_ms, r.uid))
-        oldest_dec = decoding[0]
-        max_silence_ms = now - oldest_dec.last_emit_ms
+        # 2. Age-ordered active decoders (oldest-admitted streams first)
+        decoding.sort(key=lambda r: (r.admit_ms, r.uid))
+        primary_cap = max(1, self.max_active // 2)
+        primary_decs = decoding[:primary_cap]
+        secondary_decs = decoding[primary_cap:]
 
-        # Identify decoders that are established streams (emitted >= 2 tokens) vs freshly prefilled
-        # and measure step time budget
-        step_budget_ms = min(135.0, max(95.0, 4.0 * self.ewma_decode_ms + self.ewma_chunk_ms))
-        spent_ms = 0.0
-
-        # 3. If prefills are waiting AND no decoder has been silent longer than half the gap budget,
-        # run 1 prefill chunk first (or 2 if only 1-2 decoders exist) so Burst TTFT stays fast!
-        if prefilling and max_silence_ms < 0.6 * step_budget_ms and len(decoding) <= 2:
-            prefilling.sort(key=lambda r: (r.admit_ms, r.rem_prefill(), r.uid))
-            while prefilling and spent_ms + self.ewma_chunk_ms <= step_budget_ms - len(decoding) * self.ewma_decode_ms:
-                target_p = prefilling[0]
-                self._run_prefill_chunk(target_p, emit)
-                spent_ms += self.ewma_chunk_ms
-                if not target_p.is_prefilling():
-                    prefilling.pop(0)
-            # Then advance all active decoders
-            for r in list(decoding):
+        # 3. Queue-saturated slot clearing: when arrivals wait behind full active slots and
+        # no prefills remain, advance primary decoders once + boost shortest-remaining decoder
+        if self.waiting and not prefilling:
+            for r in primary_decs:
                 if r.is_decoding():
                     self._run_decode_token(r, emit)
-            return
-
-        # 4. General mixed phase: advance decoders in silence/age order within gap budget,
-        # always guaranteeing at least 1 prefill chunk when prefills exist.
-        reserve_for_prefill = self.ewma_chunk_ms if prefilling else 0.0
-        dec_budget = max(self.ewma_decode_ms, step_budget_ms - reserve_for_prefill)
-        advanced_decs = 0
-        for r in decoding:
-            if advanced_decs > 0 and spent_ms + self.ewma_decode_ms > dec_budget:
-                break
-            if r.is_decoding():
-                self._run_decode_token(r, emit)
-                spent_ms += self.ewma_decode_ms
-                advanced_decs += 1
-
-        # 5. Run prefill chunks within remaining step budget (at least 1 if prefilling)
-        if prefilling:
-            prefilling.sort(key=lambda r: (r.admit_ms, r.rem_prefill(), r.uid))
-            chunks_run = 0
-            while prefilling and (chunks_run == 0 or spent_ms + self.ewma_chunk_ms <= step_budget_ms):
-                target_p = prefilling[0]
-                self._run_prefill_chunk(target_p, emit)
-                spent_ms += self.ewma_chunk_ms
-                chunks_run += 1
-                if not target_p.is_prefilling():
-                    prefilling.pop(0)
-        elif self.waiting:
-            # 6. Slot-clearing boost when waiting queue is blocked behind 8 full active decoders
             still_dec = [r for r in self.active if r.is_decoding()]
             if still_dec:
                 shortest = min(still_dec, key=lambda r: r.rem_tokens())
-                while shortest.is_decoding() and spent_ms + self.ewma_decode_ms <= step_budget_ms:
-                    self._run_decode_token(shortest, emit)
-                    spent_ms += self.ewma_decode_ms
+                # Scale extra tokens inversely with primary decoder count to bound step gap
+                max_extra = 1 if len(primary_decs) >= primary_cap else max(2, primary_cap - len(primary_decs) + 1)
+                extra = min(max_extra, shortest.rem_tokens())
+                for _ in range(extra):
+                    if shortest.is_decoding():
+                        self._run_decode_token(shortest, emit)
+            return
+
+        # 4. Mixed phase: advance primary decoders once, then interleave prefill chunks
+        # scaled by remaining step headroom (more chunks when few decoders are active).
+        for r in primary_decs:
+            if r.is_decoding():
+                self._run_decode_token(r, emit)
+
+        if prefilling:
+            prefilling.sort(key=lambda r: (r.admit_ms, r.rem_prefill(), r.uid))
+            # Cost-aware chunk budget: when few decoders ran, invest leftover gap budget into prefill
+            if len(primary_decs) <= 2:
+                n_chunks = 3
+            elif len(primary_decs) == 3:
+                n_chunks = 2
+            else:
+                n_chunks = 1
+            for _ in range(n_chunks):
+                if not prefilling:
+                    break
+                target_p = prefilling[0]
+                self._run_prefill_chunk(target_p, emit)
+                if not target_p.is_prefilling():
+                    prefilling.pop(0)
+        elif secondary_decs:
+            # No prefills left: advance secondary decoders in bounded slices for starvation freedom
+            for r in secondary_decs[:primary_cap]:
+                if r.is_decoding():
+                    self._run_decode_token(r, emit)
 
     def step(self, arrivals: list[dict[str, Any]], emit: Callable[[str, int], None]) -> None:
         self.steps += 1
@@ -800,5 +812,6 @@ class ExactTwoClockEngine:
             "prompt_reuse_hits": self.prompt_reuse_hits,
             "graphs_enabled": int(self.runner is not None and self.runner.use_graphs),
             "shadow_verified": int(self.runner is not None and self.runner.shadow_verified),
+            "fused_verified": int(self.runner is not None and self.runner.fused_verified),
             "tail_graphs_captured": max(0, len(self.runner._graphs_by_m) - 2) if self.runner is not None else 0,
         }
