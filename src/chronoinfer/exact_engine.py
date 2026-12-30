@@ -112,7 +112,8 @@ class PiecewiseExactRunner:
         assert cos_table is not None and sin_table is not None
 
         buf_ids = torch.zeros((1, m_len), dtype=torch.long, device=device)
-        buf_pos = torch.zeros((1, m_len), dtype=torch.long, device=device)
+        buf_cos = torch.zeros((1, m_len, D), dtype=dtype, device=device)
+        buf_sin = torch.zeros((1, m_len, D), dtype=dtype, device=device)
         buf_h = torch.zeros((1, m_len, self.cfg.hidden_size), dtype=dtype, device=device)
         buf_res = torch.zeros((1, m_len, self.cfg.hidden_size), dtype=dtype, device=device)
         buf_q = torch.zeros((1, H, m_len, D), dtype=dtype, device=device)
@@ -131,9 +132,7 @@ class PiecewiseExactRunner:
             q = sa.q_proj(x).view(1, m_len, H, D).transpose(1, 2)
             k = sa.k_proj(x).view(1, m_len, H_kv, D).transpose(1, 2)
             v = sa.v_proj(x).view(1, m_len, H_kv, D).transpose(1, 2)
-            cos = cos_table[:, buf_pos[0], :]
-            sin = sin_table[:, buf_pos[0], :]
-            q, k = apply_rotary_pos_emb(q, k, cos, sin)
+            q, k = apply_rotary_pos_emb(q, k, buf_cos, buf_sin)
             buf_q.copy_(q)
             buf_k.copy_(k)
             buf_v.copy_(v)
@@ -160,24 +159,26 @@ class PiecewiseExactRunner:
                 run_post_attn(layer)
             run_head()
         torch.cuda.current_stream().wait_stream(side)
+        torch.cuda.synchronize()
 
+        graph_pool = torch.cuda.graphs.graph_pool_handle()
         g_embed = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g_embed):
+        with torch.cuda.graph(g_embed, pool=graph_pool):
             run_embed()
 
         g_pre, g_post = [], []
         for layer in m.model.layers:
             gp = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(gp):
+            with torch.cuda.graph(gp, pool=graph_pool):
                 run_pre_attn(layer)
             g_pre.append(gp)
             gq = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(gq):
+            with torch.cuda.graph(gq, pool=graph_pool):
                 run_post_attn(layer)
             g_post.append(gq)
 
         g_head = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g_head):
+        with torch.cuda.graph(g_head, pool=graph_pool):
             run_head()
 
         def forward_graph(
@@ -188,7 +189,8 @@ class PiecewiseExactRunner:
             need_logits: bool,
         ) -> int | None:
             buf_ids.copy_(ids_t)
-            buf_pos.copy_(pos_t)
+            buf_cos.copy_(cos_table[:, past_len : past_len + m_len, :])
+            buf_sin.copy_(sin_table[:, past_len : past_len + m_len, :])
             g_embed.replay()
             cm = self._get_causal_mask(past_len, m_len) if (m_len > 1 and past_len > 0) else None
             for i in range(L):
