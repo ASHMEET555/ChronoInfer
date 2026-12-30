@@ -50,7 +50,7 @@ def build_stage1_regression_workload(seed: int = 7777) -> list[dict]:
         reqs.append(
             {
                 "request_id": f"rnd-{i}",
-                "release_ms": 0.0 if i < 4 else float((i - 3) * 15),
+                "arrival_ms": 0.0 if i < 4 else float((i - 3) * 15),
                 "prompt_ids": prompt,
                 "output_tokens": 16,
             }
