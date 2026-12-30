@@ -6,13 +6,12 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 import torch
-from transformers import DynamicCache
-from transformers.integrations.sdpa_attention import sdpa_attention_forward
-from transformers.models.qwen2.modeling_qwen2 import apply_rotary_pos_emb
 
 
-def _clone_dynamic_cache(cache: DynamicCache, num_layers: int) -> DynamicCache:
+def _clone_dynamic_cache(cache: Any, num_layers: int) -> Any:
     """Deep-copy a DynamicCache so each request owns independent KV tensors."""
+    from transformers import DynamicCache
+
     out = DynamicCache()
     for i in range(num_layers):
         if hasattr(cache, "layers"):
@@ -76,6 +75,8 @@ class PiecewiseExactRunner:
     @torch.inference_mode()
     def _self_check_bit_exact(self) -> bool:
         try:
+            from transformers import DynamicCache
+
             x128 = torch.tensor([[17 + (i % 13) for i in range(128)]], dtype=torch.long, device=self.device)
             ref0 = self.model(input_ids=x128, use_cache=True, return_dict=True)
             ref_tok0 = int(torch.argmax(ref0.logits[0, -1, :]).item())
@@ -106,6 +107,9 @@ class PiecewiseExactRunner:
 
     @torch.inference_mode()
     def _capture_for_M(self, m_len: int) -> Callable[..., int | None]:
+        from transformers.integrations.sdpa_attention import sdpa_attention_forward
+        from transformers.models.qwen2.modeling_qwen2 import apply_rotary_pos_emb
+
         m = self.model
         L, H, H_kv, D = self.num_layers, self.num_heads, self.num_kv_heads, self.head_dim
         device, dtype = self.device, self.dtype
@@ -389,7 +393,9 @@ class ExactTwoClockEngine:
             self.active.append(req)
 
     def _run_prefill_chunk(self, req: _ExactReq, emit: Callable[[str, int], None]) -> None:
-        if req.cache is None:
+        if req.cache is None and self.has_qwen_cfg:
+            from transformers import DynamicCache
+
             req.cache = DynamicCache()
         start = req.cursor
         end = min(start + self.CHUNK_SIZE, len(req.prompt))
@@ -513,11 +519,11 @@ class ExactTwoClockEngine:
             # Still advance protected streams once to protect gap clock
             for r in protected:
                 self._run_decode_token(r, emit)
-            # Also give up to 2 extra tokens to the shortest-remaining request (within <=8/step)
+            # Also give up to 4 extra tokens to the shortest-remaining request (strictly <=5 <=8/step)
             still_dec = [r for r in self.active if r.is_decoding()]
             if still_dec:
                 shortest = min(still_dec, key=lambda r: r.rem_tokens())
-                extra = min(2, shortest.rem_tokens())
+                extra = min(4, shortest.rem_tokens())
                 for _ in range(extra):
                     if shortest.is_decoding():
                         self._run_decode_token(shortest, emit)
