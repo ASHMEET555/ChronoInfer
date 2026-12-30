@@ -697,13 +697,8 @@ class ExactTwoClockEngine:
 
         if prefilling:
             prefilling.sort(key=lambda r: (r.admit_ms, r.rem_prefill(), r.uid))
-            # Cost-aware chunk budget: when few decoders ran, invest leftover gap budget into prefill
-            if len(primary_decs) <= 2:
-                n_chunks = 3
-            elif len(primary_decs) == 3:
-                n_chunks = 2
-            else:
-                n_chunks = 1
+            # Cost-aware chunk budget: invest leftover gap budget into prefill when <=2 decoders ran
+            n_chunks = 2 if len(primary_decs) <= 2 else 1
             for _ in range(n_chunks):
                 if not prefilling:
                     break
