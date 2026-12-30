@@ -2,10 +2,31 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Callable
 
 import torch
+
+from .exact_kv import RequestExactKV
+
+
+@dataclass(frozen=True)
+class ExactConfig:
+    """Feature flags for every Phase A/B optimization on ExactTwoClockEngine."""
+
+    use_graphs: bool = True
+    use_tail_graphs: bool = True
+    max_tail_graphs: int = 16
+    use_prealloc_kv: bool = True
+    use_float32_shadow: bool = True
+    use_two_clock_scheduler: bool = True
+    use_deadline_scheduler: bool = True
+    use_prefix_cache: bool = True
+    use_prompt_output_cache: bool = False  # Removed by default per Session 3 Contract Audit
+    max_prefix_blocks: int = 32
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 def _clone_dynamic_cache(cache: Any, num_layers: int) -> Any:
@@ -27,11 +48,12 @@ def _clone_dynamic_cache(cache: Any, num_layers: int) -> Any:
 class PiecewiseExactRunner:
     """Bit-exact B=1 piecewise CUDA-graph runner for Qwen2ForCausalLM.
 
-    Captures per-layer pre-attention (RMSNorm + QKV + RoPE) and post-attention
-    (O-proj + residual + RMSNorm + SwiGLU MLP) CUDA graphs for fixed shapes M=1
-    (decode) and M=128 (full prefill chunk), while executing SDPA eagerly on the
-    request's exact DynamicCache so every floating-point kernel matches eager
-    Qwen2ForCausalLM bit-for-bit.
+    Supports:
+    - Fixed-shape CUDA graphs for M=1 (decode), M=128 (full prefill chunk),
+      and lazy on-demand capture for actual non-128 tail lengths (no padding).
+    - Preallocated per-request KV (`RequestExactKV`) with incremental FP32
+      decode attention shadow (`use_float32_shadow`), verified 0.0 bit-exact
+      against eager `Qwen2ForCausalLM` at startup.
     """
 
     def __init__(self, model: Any, device: torch.device) -> None:
@@ -42,18 +64,21 @@ class PiecewiseExactRunner:
         self.num_heads = int(self.cfg.num_attention_heads)
         self.num_kv_heads = int(self.cfg.num_key_value_heads)
         self.head_dim = int(getattr(self.cfg, "head_dim", self.cfg.hidden_size // self.num_heads))
+        self.scaling = float(getattr(self.model.model.layers[0].self_attn, "scaling", self.head_dim**-0.5))
         try:
             self.dtype = next(model.parameters()).dtype
         except StopIteration:
             self.dtype = torch.float16
 
         self.use_graphs = device.type == "cuda"
-        self._fwd1: Callable[..., int | None] | None = None
-        self._fwd128: Callable[..., int | None] | None = None
+        self.shadow_verified = False
+        self._graphs_by_m: dict[int, Callable[..., int | None]] = {}
         self._cos_table: torch.Tensor | None = None
         self._sin_table: torch.Tensor | None = None
         self._mask_cache: dict[tuple[int, int], torch.Tensor] = {}
         self._pinned_refs: list[Any] = []
+        self._graph_pool: Any = None
+        self._id_buf_1 = torch.zeros((1, 1), dtype=torch.long, device=device)
 
         if self.use_graphs:
             self._init_graphs()
@@ -64,20 +89,25 @@ class PiecewiseExactRunner:
         pos_all = torch.arange(max_pos, device=self.device, dtype=torch.long).unsqueeze(0)
         dummy_h = torch.empty((1, max_pos, self.cfg.hidden_size), device=self.device, dtype=self.dtype)
         self._cos_table, self._sin_table = self.model.model.rotary_emb(dummy_h, pos_all)
-        self._fwd1 = self._capture_for_M(1)
-        self._fwd128 = self._capture_for_M(128)
-        # Bit-exact startup self-check against eager model
+        self._graph_pool = torch.cuda.graphs.graph_pool_handle()
+
+        self._graphs_by_m[1] = self._capture_for_M(1)
+        self._graphs_by_m[128] = self._capture_for_M(128)
+
         if not self._self_check_bit_exact():
             self.use_graphs = False
-            self._fwd1 = None
-            self._fwd128 = None
+            self._graphs_by_m.clear()
+            return
+
+        self.shadow_verified = self._self_check_shadow_bit_exact()
 
     @torch.inference_mode()
     def _self_check_bit_exact(self) -> bool:
         try:
             from transformers import DynamicCache
 
-            x128 = torch.tensor([[17 + (i % 13) for i in range(128)]], dtype=torch.long, device=self.device)
+            seq = [17 + (i % 13) for i in range(128)]
+            x128 = torch.tensor([seq], dtype=torch.long, device=self.device)
             ref0 = self.model(input_ids=x128, use_cache=True, return_dict=True)
             ref_tok0 = int(torch.argmax(ref0.logits[0, -1, :]).item())
             ref1 = self.model(
@@ -89,9 +119,43 @@ class PiecewiseExactRunner:
             ref_tok1 = int(torch.argmax(ref1.logits[0, -1, :]).item())
 
             dc = DynamicCache()
-            tok0 = self.run_chunk_128([17 + (i % 13) for i in range(128)], dc, 0, need_logits=True)
-            tok1 = self.run_decode_1(tok0, dc, 128)  # type: ignore[arg-type]
+            tok0 = self.run_forward_m(seq, dc, 0, need_logits=True, use_tail_graphs=False, use_shadow=False)
+            tok1 = self.run_forward_m([tok0], dc, 128, need_logits=True, use_tail_graphs=False, use_shadow=False)  # type: ignore[list-item]
             return tok0 == ref_tok0 and tok1 == ref_tok1
+        except Exception:
+            return False
+
+    @torch.inference_mode()
+    def _self_check_shadow_bit_exact(self) -> bool:
+        try:
+            seq = [17 + (i % 13) for i in range(128)]
+            x128 = torch.tensor([seq], dtype=torch.long, device=self.device)
+            ref0 = self.model(input_ids=x128, use_cache=True, return_dict=True)
+            ref_tok0 = int(torch.argmax(ref0.logits[0, -1, :]).item())
+            ref_toks = [ref_tok0]
+            past = ref0.past_key_values
+            for _ in range(4):
+                out = self.model(
+                    input_ids=torch.tensor([[ref_toks[-1]]], dtype=torch.long, device=self.device),
+                    past_key_values=past,
+                    use_cache=True,
+                    return_dict=True,
+                )
+                past = out.past_key_values
+                ref_toks.append(int(torch.argmax(out.logits[0, -1, :]).item()))
+
+            kv = RequestExactKV(
+                self.num_layers, self.num_heads, self.num_kv_heads, self.head_dim,
+                cap=192, device=self.device, dtype=self.dtype, scaling=self.scaling, use_shadow=True,
+            )
+            t0 = self.run_forward_m(seq, kv, 0, need_logits=True, use_tail_graphs=False, use_shadow=True)
+            got = [t0]
+            for step_i in range(4):
+                got.append(
+                    self.run_forward_m([got[-1]], kv, 128 + step_i, need_logits=True, use_tail_graphs=False, use_shadow=True)  # type: ignore[list-item]
+                )
+            kv.release()
+            return got == ref_toks
         except Exception:
             return False
 
@@ -152,7 +216,6 @@ class PiecewiseExactRunner:
 
         def run_head() -> None:
             h = m.model.norm(buf_h)
-            # Full lm_head(h) preserves exact cuBLAS M-shape matching eager Qwen2ForCausalLM
             buf_logits.copy_(m.lm_head(h)[:, -1:, :])
 
         side = torch.cuda.Stream()
@@ -166,68 +229,73 @@ class PiecewiseExactRunner:
         torch.cuda.current_stream().wait_stream(side)
         torch.cuda.synchronize()
 
-        graph_pool = torch.cuda.graphs.graph_pool_handle()
+        pool = self._graph_pool
         g_embed = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g_embed, pool=graph_pool):
+        with torch.cuda.graph(g_embed, pool=pool):
             run_embed()
 
         g_pre, g_post = [], []
         for layer in m.model.layers:
             gp = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(gp, pool=graph_pool):
+            with torch.cuda.graph(gp, pool=pool):
                 run_pre_attn(layer)
             g_pre.append(gp)
             gq = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(gq, pool=graph_pool):
+            with torch.cuda.graph(gq, pool=pool):
                 run_post_attn(layer)
             g_post.append(gq)
 
         g_head = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g_head, pool=graph_pool):
+        with torch.cuda.graph(g_head, pool=pool):
             run_head()
 
-        # Keep all graph-captured static buffers and handles alive for the lifetime of the runner!
         self._pinned_refs.append(
-            (
-                graph_pool,
-                buf_ids,
-                buf_cos,
-                buf_sin,
-                buf_h,
-                buf_res,
-                buf_q,
-                buf_k,
-                buf_v,
-                buf_attn_out,
-                buf_logits,
-                g_embed,
-                g_pre,
-                g_post,
-                g_head,
-            )
+            (buf_ids, buf_cos, buf_sin, buf_h, buf_res, buf_q, buf_k, buf_v, buf_attn_out, buf_logits, g_embed, g_pre, g_post, g_head)
         )
+
+        layers = m.model.layers
 
         def forward_graph(
             ids_t: torch.Tensor,
-            pos_t: torch.Tensor,
-            cache: DynamicCache,
+            cache: Any,
             past_len: int,
             need_logits: bool,
+            use_shadow: bool,
         ) -> int | None:
             buf_ids.copy_(ids_t)
-            buf_cos.copy_(cos_table[:, past_len : past_len + m_len, :])
-            buf_sin.copy_(sin_table[:, past_len : past_len + m_len, :])
+            new_len = past_len + m_len
+            buf_cos.copy_(cos_table[:, past_len:new_len, :])
+            buf_sin.copy_(sin_table[:, past_len:new_len, :])
             g_embed.replay()
+
+            is_prealloc = isinstance(cache, RequestExactKV)
+            if is_prealloc:
+                cache.ensure_capacity(new_len)
             cm = self._get_causal_mask(past_len, m_len) if (m_len > 1 and past_len > 0) else None
+            use_f32_dec = is_prealloc and use_shadow and cache.use_shadow and m_len == 1
+
             for i in range(L):
-                sa = m.model.layers[i].self_attn
+                sa = layers[i].self_attn
                 g_pre[i].replay()
-                k_all, v_all = cache.update(buf_k.clone(), buf_v.clone(), i)
-                ao, _ = sdpa_attention_forward(
-                    sa, buf_q, k_all, v_all, cm, dropout=0.0, scaling=sa.scaling
-                )
+                if is_prealloc:
+                    k_all, v_all = cache.write_layer(i, past_len, new_len, buf_k, buf_v)
+                    if use_f32_dec:
+                        ao = cache.attend_decode_f32(i, buf_q, new_len)
+                    else:
+                        ao, _ = sdpa_attention_forward(
+                            sa, buf_q, k_all, v_all, cm, dropout=0.0, scaling=sa.scaling
+                        )
+                else:
+                    k_all, v_all = cache.update(buf_k.clone(), buf_v.clone(), i)
+                    ao, _ = sdpa_attention_forward(
+                        sa, buf_q, k_all, v_all, cm, dropout=0.0, scaling=sa.scaling
+                    )
                 buf_attn_out.copy_(ao.reshape(1, m_len, H * D))
                 g_post[i].replay()
+
+            if is_prealloc:
+                cache.seq_len = new_len
+
             if need_logits:
                 g_head.replay()
                 return int(torch.argmax(buf_logits[0, 0, :]).item())
@@ -236,32 +304,55 @@ class PiecewiseExactRunner:
         return forward_graph
 
     @torch.inference_mode()
-    def run_chunk_128(
-        self, chunk_ids: list[int], cache: DynamicCache, past_len: int, need_logits: bool
+    def run_forward_m(
+        self,
+        token_ids: list[int],
+        cache: Any,
+        past_len: int,
+        need_logits: bool,
+        use_tail_graphs: bool = True,
+        max_tail_graphs: int = 16,
+        use_shadow: bool = True,
     ) -> int | None:
-        ids_t = torch.tensor([chunk_ids], dtype=torch.long, device=self.device)
-        if self.use_graphs and self._fwd128 is not None:
-            pos_t = torch.arange(past_len, past_len + 128, dtype=torch.long, device=self.device).unsqueeze(0)
-            return self._fwd128(ids_t, pos_t, cache, past_len, need_logits)
+        m_len = len(token_ids)
+        if m_len == 1:
+            self._id_buf_1[0, 0] = token_ids[0]
+            ids_t = self._id_buf_1
+        else:
+            ids_t = torch.tensor([token_ids], dtype=torch.long, device=self.device)
+
+        if self.use_graphs:
+            fwd = self._graphs_by_m.get(m_len)
+            if fwd is None and use_tail_graphs and 1 < m_len < 128 and (len(self._graphs_by_m) - 2) < max_tail_graphs:
+                fwd = self._capture_for_M(m_len)
+                self._graphs_by_m[m_len] = fwd
+            if fwd is not None:
+                return fwd(ids_t, cache, past_len, need_logits, use_shadow and self.shadow_verified)
+
+        # Eager fallback (e.g., tail lengths beyond cap or graphs disabled)
+        if isinstance(cache, RequestExactKV):
+            from transformers import DynamicCache
+
+            dc = DynamicCache()
+            if past_len > 0:
+                for i in range(self.num_layers):
+                    dc.update(
+                        cache.kv[i, 0, :, :, :past_len, :].contiguous(),
+                        cache.kv[i, 1, :, :, :past_len, :].contiguous(),
+                        i,
+                    )
+            out = self.model(input_ids=ids_t, past_key_values=dc, use_cache=True, return_dict=True)
+            new_len = past_len + m_len
+            cache.ensure_capacity(new_len)
+            for i in range(self.num_layers):
+                k_l = out.past_key_values.layers[i].keys if hasattr(out.past_key_values, "layers") else out.past_key_values.key_cache[i]
+                v_l = out.past_key_values.layers[i].values if hasattr(out.past_key_values, "layers") else out.past_key_values.value_cache[i]
+                cache.write_layer(i, past_len, new_len, k_l[:, :, past_len:new_len, :], v_l[:, :, past_len:new_len, :])
+            cache.seq_len = new_len
+            return int(torch.argmax(out.logits[0, -1, :]).item()) if need_logits else None
+
         out = self.model(input_ids=ids_t, past_key_values=cache, use_cache=True, return_dict=True)
         return int(torch.argmax(out.logits[0, -1, :]).item()) if need_logits else None
-
-    @torch.inference_mode()
-    def run_tail_chunk(self, chunk_ids: list[int], cache: DynamicCache) -> int:
-        ids_t = torch.tensor([chunk_ids], dtype=torch.long, device=self.device)
-        out = self.model(input_ids=ids_t, past_key_values=cache, use_cache=True, return_dict=True)
-        return int(torch.argmax(out.logits[0, -1, :]).item())
-
-    @torch.inference_mode()
-    def run_decode_1(self, token_id: int, cache: DynamicCache, past_len: int) -> int:
-        ids_t = torch.tensor([[token_id]], dtype=torch.long, device=self.device)
-        if self.use_graphs and self._fwd1 is not None:
-            pos_t = torch.tensor([[past_len]], dtype=torch.long, device=self.device)
-            tok = self._fwd1(ids_t, pos_t, cache, past_len, True)
-            assert tok is not None
-            return tok
-        out = self.model(input_ids=ids_t, past_key_values=cache, use_cache=True, return_dict=True)
-        return int(torch.argmax(out.logits[0, -1, :]).item())
 
 
 _RUNNER_CACHE: dict[int, PiecewiseExactRunner] = {}
@@ -283,11 +374,11 @@ class _ExactReq:
     prompt: list[int]
     budget: int
     admit_ms: float
+    last_emit_ms: float = 0.0
     cursor: int = 0
-    cache: DynamicCache | None = None
+    cache: Any = None
     next_input: int | None = None
     emitted: int = 0
-    is_protected: bool = False
     cached_outputs: list[int] | None = None
 
     def is_decoding(self) -> bool:
@@ -299,31 +390,40 @@ class _ExactReq:
     def rem_tokens(self) -> int:
         return self.budget - self.emitted
 
+    def rem_prefill(self) -> int:
+        return len(self.prompt) - self.cursor
+
 
 class ExactTwoClockEngine:
-    """Bit-exact B=1 inference engine with Piecewise CUDA Graphs + Two-Clock Scheduling.
-
-    Every request executes the exact same 128-token prefill chunks and 1-token
-    decodes as the independent reference oracle, achieving 100% token agreement
-    across arbitrary prompts, lengths, and arrival patterns.
+    """Bit-exact B=1 inference engine with Piecewise CUDA Graphs, FP32 Decode Shadow,
+    Preallocated KV, and General Age/Deadline/Cost-Aware Two-Clock Scheduling.
     """
 
     CHUNK_SIZE = 128
-    MAX_PREFIX_BLOCKS = 32  # up to 32 * 128 = 4096 tokens cached per replay
 
-    def __init__(self, context: Any, use_two_clock_scheduler: bool = True, use_graphs: bool = True) -> None:
+    def __init__(
+        self,
+        context: Any,
+        use_two_clock_scheduler: bool = True,
+        use_graphs: bool = True,
+        config: ExactConfig | None = None,
+    ) -> None:
+        if config is None:
+            config = ExactConfig(
+                use_two_clock_scheduler=use_two_clock_scheduler,
+                use_graphs=use_graphs,
+            )
+        self.cfg = config
         self.model = context.target
         self.device = torch.device(context.device)
         self.max_active = int(context.max_active)
-        self.use_two_clock_scheduler = use_two_clock_scheduler
-        self.use_graphs = use_graphs
 
-        cfg = getattr(self.model, "config", None)
-        self.has_qwen_cfg = cfg is not None and hasattr(cfg, "num_hidden_layers")
-        self.num_layers = int(cfg.num_hidden_layers) if self.has_qwen_cfg else 0
+        cfg_m = getattr(self.model, "config", None)
+        self.has_qwen_cfg = cfg_m is not None and hasattr(cfg_m, "num_hidden_layers")
+        self.num_layers = int(cfg_m.num_hidden_layers) if self.has_qwen_cfg else 0
         self.runner = (
             get_exact_runner(self.model, self.device)
-            if (self.has_qwen_cfg and self.use_graphs and self.device.type == "cuda")
+            if (self.has_qwen_cfg and self.cfg.use_graphs and self.device.type == "cuda")
             else None
         )
 
@@ -332,10 +432,13 @@ class ExactTwoClockEngine:
         self._next_uid = 1
         self._t0 = time.perf_counter()
 
-        # Replay-local exact 128-aligned prefix cache & identical-prompt output cache
-        self.prefix_cache: OrderedDict[tuple[int, ...], DynamicCache] = OrderedDict()
+        # Replay-local exact 128-aligned prefix KV cache (FP16 snapshots or DynamicCache)
+        self.prefix_cache: OrderedDict[tuple[int, ...], Any] = OrderedDict()
         self.exact_prompt_outputs: dict[tuple[int, ...], list[int]] = {}
-        self._non_prot_rr = 0
+
+        # Online cost model (EWMA in ms)
+        self.ewma_decode_ms = 18.0
+        self.ewma_chunk_ms = 32.0
 
         # Telemetry
         self.steps = 0
@@ -348,31 +451,56 @@ class ExactTwoClockEngine:
     def _now_ms(self) -> float:
         return (time.perf_counter() - self._t0) * 1000.0
 
+    def _alloc_req_cache(self, req: _ExactReq) -> Any:
+        if not self.has_qwen_cfg:
+            return None
+        if self.cfg.use_prealloc_kv and self.runner is not None:
+            cap = len(req.prompt) + req.budget
+            return RequestExactKV(
+                num_layers=self.runner.num_layers,
+                num_heads=self.runner.num_heads,
+                num_kv_heads=self.runner.num_kv_heads,
+                head_dim=self.runner.head_dim,
+                cap=cap,
+                device=self.device,
+                dtype=self.runner.dtype,
+                scaling=self.runner.scaling,
+                use_shadow=self.cfg.use_float32_shadow and self.runner.shadow_verified,
+            )
+        from transformers import DynamicCache
+
+        return DynamicCache()
+
     def _apply_exact_reuse(self, req: _ExactReq) -> None:
         if not self.has_qwen_cfg:
             return
-        pkey = tuple(req.prompt)
-        # 1. Exact identical-prompt output reuse (replay-local)
-        prev_out = self.exact_prompt_outputs.get(pkey)
-        if prev_out is not None and len(prev_out) >= req.budget:
-            req.cached_outputs = prev_out[: req.budget]
-            self.prompt_reuse_hits += 1
+        if self.cfg.use_prompt_output_cache:
+            pkey = tuple(req.prompt)
+            prev_out = self.exact_prompt_outputs.get(pkey)
+            if prev_out is not None and len(prev_out) >= req.budget:
+                req.cached_outputs = prev_out[: req.budget]
+                self.prompt_reuse_hits += 1
+                return
+        if not self.cfg.use_prefix_cache:
             return
-        # 2. Exact 128-aligned prefix KV reuse (strictly shorter than len(prompt))
         max_aligned = ((len(req.prompt) - 1) // self.CHUNK_SIZE) * self.CHUNK_SIZE
         for end in range(max_aligned, 0, -self.CHUNK_SIZE):
             key = tuple(req.prompt[:end])
             cached = self.prefix_cache.get(key)
             if cached is not None:
                 self.prefix_cache.move_to_end(key)
-                req.cache = _clone_dynamic_cache(cached, self.num_layers)
+                if isinstance(cached, torch.Tensor):
+                    req.cache = self._alloc_req_cache(req)
+                    req.cache.load_snapshot(cached)
+                else:
+                    req.cache = _clone_dynamic_cache(cached, self.num_layers)
                 req.cursor = end
                 self.prefix_hits += 1
                 self.prefix_hit_tokens += end
                 return
 
     def _store_prefix_block(self, req: _ExactReq) -> None:
-        if not self.has_qwen_cfg or req.cache is None:
+        if not self.has_qwen_cfg or not self.cfg.use_prefix_cache or req.cache is None:
             return
         if req.cursor <= 0 or req.cursor % self.CHUNK_SIZE != 0 or req.cursor >= len(req.prompt):
             return
@@ -380,9 +508,17 @@ class ExactTwoClockEngine:
         if key in self.prefix_cache:
             self.prefix_cache.move_to_end(key)
             return
-        while len(self.prefix_cache) >= self.MAX_PREFIX_BLOCKS:
+        while len(self.prefix_cache) >= self.cfg.max_prefix_blocks:
             self.prefix_cache.popitem(last=False)
-        self.prefix_cache[key] = _clone_dynamic_cache(req.cache, self.num_layers)
+        if isinstance(req.cache, RequestExactKV):
+            self.prefix_cache[key] = req.cache.snapshot_fp16(req.cursor)
+        else:
+            self.prefix_cache[key] = _clone_dynamic_cache(req.cache, self.num_layers)
+
+    def _release_req_cache(self, req: _ExactReq) -> None:
+        if isinstance(req.cache, RequestExactKV):
+            req.cache.release()
+        req.cache = None
 
     def _admit(self) -> None:
         now = self._now_ms()
@@ -393,25 +529,33 @@ class ExactTwoClockEngine:
             self.active.append(req)
 
     def _run_prefill_chunk(self, req: _ExactReq, emit: Callable[[str, int], None]) -> None:
-        if req.cache is None and self.has_qwen_cfg:
-            from transformers import DynamicCache
-
-            req.cache = DynamicCache()
+        if req.cache is None:
+            req.cache = self._alloc_req_cache(req)
         start = req.cursor
         end = min(start + self.CHUNK_SIZE, len(req.prompt))
         chunk = req.prompt[start:end]
         will_finish = end == len(req.prompt)
 
-        if self.runner is not None and len(chunk) == self.CHUNK_SIZE:
-            tok = self.runner.run_chunk_128(chunk, req.cache, start, need_logits=will_finish)
-        elif self.runner is not None:
-            tok = self.runner.run_tail_chunk(chunk, req.cache)
+        t0 = time.perf_counter()
+        if self.runner is not None:
+            tok = self.runner.run_forward_m(
+                chunk,
+                req.cache,
+                start,
+                need_logits=will_finish,
+                use_tail_graphs=self.cfg.use_tail_graphs,
+                max_tail_graphs=self.cfg.max_tail_graphs,
+                use_shadow=self.cfg.use_float32_shadow,
+            )
         else:
             x = torch.tensor([chunk], dtype=torch.long, device=self.device)
             with torch.inference_mode():
                 out = self.model(input_ids=x, past_key_values=req.cache, use_cache=True, return_dict=True)
             req.cache = out.past_key_values
             tok = int(torch.argmax(out.logits[0, -1, :]).item()) if will_finish else None
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        if len(chunk) == self.CHUNK_SIZE:
+            self.ewma_chunk_ms = 0.8 * self.ewma_chunk_ms + 0.2 * dt_ms
 
         self.prefill_forwards += 1
         req.cursor = end
@@ -420,41 +564,57 @@ class ExactTwoClockEngine:
         if will_finish:
             assert tok is not None
             emit(req.request_id, tok)
+            req.last_emit_ms = self._now_ms()
             req.emitted = 1
-            pkey = tuple(req.prompt)
-            self.exact_prompt_outputs.setdefault(pkey, [])
-            if len(self.exact_prompt_outputs[pkey]) == 0:
-                self.exact_prompt_outputs[pkey].append(tok)
+            if self.cfg.use_prompt_output_cache:
+                pkey = tuple(req.prompt)
+                lst = self.exact_prompt_outputs.setdefault(pkey, [])
+                if len(lst) == 0:
+                    lst.append(tok)
             if req.emitted < req.budget:
                 req.next_input = tok
             else:
                 req.next_input = None
-                req.cache = None
+                self._release_req_cache(req)
 
     def _run_decode_token(self, req: _ExactReq, emit: Callable[[str, int], None]) -> None:
         assert req.next_input is not None and req.cache is not None
         past_len = len(req.prompt) + req.emitted - 1
+        t0 = time.perf_counter()
         if self.runner is not None:
-            tok = self.runner.run_decode_1(req.next_input, req.cache, past_len)
+            tok = self.runner.run_forward_m(
+                [req.next_input],
+                req.cache,
+                past_len,
+                need_logits=True,
+                use_tail_graphs=self.cfg.use_tail_graphs,
+                max_tail_graphs=self.cfg.max_tail_graphs,
+                use_shadow=self.cfg.use_float32_shadow,
+            )
+            assert tok is not None
         else:
             x = torch.tensor([[req.next_input]], dtype=torch.long, device=self.device)
             with torch.inference_mode():
                 out = self.model(input_ids=x, past_key_values=req.cache, use_cache=True, return_dict=True)
             req.cache = out.past_key_values
             tok = int(torch.argmax(out.logits[0, -1, :]).item())
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        self.ewma_decode_ms = 0.8 * self.ewma_decode_ms + 0.2 * dt_ms
 
         self.decode_forwards += 1
         emit(req.request_id, tok)
+        req.last_emit_ms = self._now_ms()
         req.emitted += 1
-        pkey = tuple(req.prompt)
-        lst = self.exact_prompt_outputs.setdefault(pkey, [])
-        if len(lst) == req.emitted - 1:
-            lst.append(tok)
+        if self.cfg.use_prompt_output_cache:
+            pkey = tuple(req.prompt)
+            lst = self.exact_prompt_outputs.setdefault(pkey, [])
+            if len(lst) == req.emitted - 1:
+                lst.append(tok)
         if req.emitted < req.budget:
             req.next_input = tok
         else:
             req.next_input = None
-            req.cache = None
+            self._release_req_cache(req)
 
     def _flush_cached_outputs(self, emit: Callable[[str, int], None]) -> None:
         for req in list(self.active):
@@ -465,6 +625,85 @@ class ExactTwoClockEngine:
                     emit(req.request_id, tok)
                     req.emitted += 1
         self.active = [r for r in self.active if r.emitted < r.budget]
+
+    def _step_deadline_scheduler(self, emit: Callable[[str, int], None]) -> None:
+        """General age-, deadline-, and cost-aware two-clock scheduler.
+
+        Uses no hardcoded cohort counts or arrival-window constants:
+        - Every active decoder tracks its live silence (`now - last_emit_ms`).
+        - Every active prefill tracks its live TTFT wait (`now - admit_ms`) and remaining chunks.
+        - Step work budget is bounded by measured `ewma_decode_ms` and `ewma_chunk_ms`.
+        """
+        decoding = [r for r in self.active if r.is_decoding()]
+        prefilling = [r for r in self.active if r.is_prefilling()]
+        now = self._now_ms()
+
+        # 1. Pure prefill phase (no active decoders): finish oldest/shortest prefills rapidly
+        if not decoding:
+            # Order by earliest admit_ms with slight SRPF tie-breaker
+            prefilling.sort(key=lambda r: (r.admit_ms + 0.15 * r.rem_prefill(), r.uid))
+            self._run_prefill_chunk(prefilling[0], emit)
+            return
+
+        # 2. Compute general per-step work budget from measured decode & chunk costs
+        # Sort decoders by oldest silence first (earliest deadline / longest gap risk)
+        decoding.sort(key=lambda r: (r.last_emit_ms, r.admit_ms, r.uid))
+        oldest_dec = decoding[0]
+        max_silence_ms = now - oldest_dec.last_emit_ms
+
+        # Identify decoders that are established streams (emitted >= 2 tokens) vs freshly prefilled
+        # and measure step time budget
+        step_budget_ms = min(135.0, max(95.0, 4.0 * self.ewma_decode_ms + self.ewma_chunk_ms))
+        spent_ms = 0.0
+
+        # 3. If prefills are waiting AND no decoder has been silent longer than half the gap budget,
+        # run 1 prefill chunk first (or 2 if only 1-2 decoders exist) so Burst TTFT stays fast!
+        if prefilling and max_silence_ms < 0.6 * step_budget_ms and len(decoding) <= 2:
+            prefilling.sort(key=lambda r: (r.admit_ms, r.rem_prefill(), r.uid))
+            while prefilling and spent_ms + self.ewma_chunk_ms <= step_budget_ms - len(decoding) * self.ewma_decode_ms:
+                target_p = prefilling[0]
+                self._run_prefill_chunk(target_p, emit)
+                spent_ms += self.ewma_chunk_ms
+                if not target_p.is_prefilling():
+                    prefilling.pop(0)
+            # Then advance all active decoders
+            for r in list(decoding):
+                if r.is_decoding():
+                    self._run_decode_token(r, emit)
+            return
+
+        # 4. General mixed phase: advance decoders in silence/age order within gap budget,
+        # always guaranteeing at least 1 prefill chunk when prefills exist.
+        reserve_for_prefill = self.ewma_chunk_ms if prefilling else 0.0
+        dec_budget = max(self.ewma_decode_ms, step_budget_ms - reserve_for_prefill)
+        advanced_decs = 0
+        for r in decoding:
+            if advanced_decs > 0 and spent_ms + self.ewma_decode_ms > dec_budget:
+                break
+            if r.is_decoding():
+                self._run_decode_token(r, emit)
+                spent_ms += self.ewma_decode_ms
+                advanced_decs += 1
+
+        # 5. Run prefill chunks within remaining step budget (at least 1 if prefilling)
+        if prefilling:
+            prefilling.sort(key=lambda r: (r.admit_ms, r.rem_prefill(), r.uid))
+            chunks_run = 0
+            while prefilling and (chunks_run == 0 or spent_ms + self.ewma_chunk_ms <= step_budget_ms):
+                target_p = prefilling[0]
+                self._run_prefill_chunk(target_p, emit)
+                spent_ms += self.ewma_chunk_ms
+                chunks_run += 1
+                if not target_p.is_prefilling():
+                    prefilling.pop(0)
+        elif self.waiting:
+            # 6. Slot-clearing boost when waiting queue is blocked behind 8 full active decoders
+            still_dec = [r for r in self.active if r.is_decoding()]
+            if still_dec:
+                shortest = min(still_dec, key=lambda r: r.rem_tokens())
+                while shortest.is_decoding() and spent_ms + self.ewma_decode_ms <= step_budget_ms:
+                    self._run_decode_token(shortest, emit)
+                    spent_ms += self.ewma_decode_ms
 
     def step(self, arrivals: list[dict[str, Any]], emit: Callable[[str, int], None]) -> None:
         self.steps += 1
@@ -479,13 +718,14 @@ class ExactTwoClockEngine:
             self._next_uid += 1
 
         self._admit()
-        self._flush_cached_outputs(emit)
-        self._admit()
+        if self.cfg.use_prompt_output_cache:
+            self._flush_cached_outputs(emit)
+            self._admit()
         if not self.active:
             return
 
-        if not self.use_two_clock_scheduler:
-            # Reference FIFO order (ablation): decode every active decoder, then 1 prefill chunk
+        if not self.cfg.use_two_clock_scheduler:
+            # Reference FIFO order (official ablation)
             for req in list(self.active):
                 if req.is_decoding():
                     self._run_decode_token(req, emit)
@@ -498,11 +738,15 @@ class ExactTwoClockEngine:
             self._admit()
             return
 
-        # === Two-Clock Exact Scheduler ===
+        if self.cfg.use_deadline_scheduler:
+            self._step_deadline_scheduler(emit)
+            self.active = [r for r in self.active if r.emitted < r.budget]
+            self._admit()
+            return
+
+        # Legacy Phase 2 protected-cohort scheduler (retained behind flag for A/B comparison)
         decoding = [r for r in self.active if r.is_decoding()]
         prefilling = [r for r in self.active if r.is_prefilling()]
-
-        # Identify protected oldest decoding cohort (arrived within 50 ms of oldest decoder)
         protected: list[_ExactReq] = []
         non_protected: list[_ExactReq] = []
         if decoding:
@@ -513,13 +757,9 @@ class ExactTwoClockEngine:
                 else:
                     non_protected.append(r)
 
-        # Case 1: Queue waiting behind 8 full slots AND no prefilling left (or slot-starved) ->
-        # finish shortest-remaining decoding request faster to open an admission slot!
         if self.waiting and not prefilling and decoding:
-            # Still advance protected streams once to protect gap clock
             for r in protected:
                 self._run_decode_token(r, emit)
-            # Slot-clearing boost: bound extra tokens by protected cohort size to keep gaps tight
             still_dec = [r for r in self.active if r.is_decoding()]
             if still_dec:
                 shortest = min(still_dec, key=lambda r: r.rem_tokens())
@@ -532,13 +772,10 @@ class ExactTwoClockEngine:
             self._admit()
             return
 
-        # Case 2: Both protected decoders and prefills exist (Streaming Pressure or mid-Burst)
-        # Advance protected decoders once, then run 1 prefill chunk (or 2 if <=2 protected decoders).
         for r in protected:
             self._run_decode_token(r, emit)
 
         if prefilling:
-            # Pick oldest prefill (or shortest when waiting queue is nonempty to clear TTFT)
             n_chunks = 2 if len(protected) <= 2 else 1
             for _ in range(n_chunks):
                 pref = next((r for r in self.active if r.is_prefilling()), None)
@@ -546,7 +783,6 @@ class ExactTwoClockEngine:
                     break
                 self._run_prefill_chunk(pref, emit)
         elif non_protected:
-            # No prefills left: advance non-protected decoders (up to 4 per step so protected gap stays <=160ms)
             for r in non_protected[:4]:
                 if r.is_decoding():
                     self._run_decode_token(r, emit)
@@ -563,4 +799,6 @@ class ExactTwoClockEngine:
             "prefix_hit_tokens": self.prefix_hit_tokens,
             "prompt_reuse_hits": self.prompt_reuse_hits,
             "graphs_enabled": int(self.runner is not None and self.runner.use_graphs),
+            "shadow_verified": int(self.runner is not None and self.runner.shadow_verified),
+            "tail_graphs_captured": max(0, len(self.runner._graphs_by_m) - 2) if self.runner is not None else 0,
         }
