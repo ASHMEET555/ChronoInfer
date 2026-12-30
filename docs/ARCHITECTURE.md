@@ -1,39 +1,48 @@
-# ChronoInfer Architecture
+# ChronoInfer Architecture (Phase 2 Final Candidate)
 
-## System Diagram
+## Why ChronoInfer Uses Bit-Exact `B=1` Piecewise CUDA Graphs
+
+ChronoInfer contains two complete inference engines in `src/chronoinfer/`:
+1. **Final Submission Engine — `ExactTwoClockEngine` (`src/chronoinfer/exact_engine.py`)**: Exported by `submission.py`. Executes every request with bit-exact `B=1` 128-token prefill chunks and `B=1` 1-token decodes accelerated by Piecewise CUDA Graphs, Two-Clock Scheduling, and exact 128-aligned prefix/prompt reuse. Achieved **50/50 traces (605/605 requests = 100.00% exact)** on diverse stress tests and **3.47x Burst / 3.08x Pressure** speedups (**20/20** on both).
+2. **Experimental Packed Hybrid Engine — `ChronoInferEngine` (`src/chronoinfer/engine.py`)**: Preserved from Phase 1 (`v1-public-best`, commit `24c0536`) with Phase 2 3-point numerical margin guards (`guard_final_prefill`, `guard_decode`, `guard_speculative`). Faster on public traces (808 ms / 53.3 ms), but only 33/50 traces exact (96.86% requests) on diverse stress tests due to FP16 cuBLAS batch non-invariance.
+
+## `ExactTwoClockEngine` Execution Diagram
 
 ```mermaid
 flowchart TD
-    A["Arrivals (step input)"] --> Q["Admission Queue (FIFO, max 8 active)"]
-    Q --> PC["Replay-Local Prefix Cache Lookup (16-tok aligned LRU)"]
-    PC --> AR["Preallocated Packed KV Arena [2, L, 1, H_kv, cap, D]"]
-    Q --> SC["Cost-Aware Two-Clock Scheduler"]
-    SC -->|"Idle (0 decodes): 512 tok budget"| PK["Unified Packed B=1 Hybrid Batch"]
-    SC -->|"Busy (>0 decodes): cap=160 - decode_toks"| PK
-    SP["N-gram Speculative Drafter (k=7, n=4)"] --> PK
-    AR <--> PK
-    PK -->|"4D causal+owner mask + RoPE pos_ids"| M["Qwen2ForCausalLM (FP16 SDPA)"]
-    M -->|"logits_to_keep (selective LM head)"| V["Greedy Verification & Rollback"]
-    V -->|"O(1) dead-column mark on rejected drafts"| AR
-    V -->|"<=8 emits/req/step"| E["Synchronous emit(rid, tok)"]
-    V -->|"Store finished prefix <=512 tok"| PC
+    A["Arrivals"] --> Q["FIFO Admission Queue (max 8 active)"]
+    Q --> R["Exact Replay-Local Reuse (Identical Prompt / 128-Aligned KV)"]
+    R --> S["Two-Clock Exact Scheduler"]
+    S -->|"Protected Cohort (<=4 oldest decoders)"| G1["Piecewise CUDA Graph M=1 Decode (~19.8 ms)"]
+    S -->|"Bounded Prefill (1-2 chunks/step)"| G128["Piecewise CUDA Graph M=128 Chunk (~27.4 ms)"]
+    S -->|"Non-128 Tail Chunk"| EAG["Eager Exact B=1 Tail Forward"]
+    G1 <--> DC["Per-Request DynamicCache (exact length)"]
+    G128 <--> DC
+    EAG <--> DC
+    G1 --> E["Synchronous emit(rid, tok)"]
+    G128 -->|"128-aligned snapshot"| R
+    G128 --> E
+    EAG --> E
 ```
 
-## One Full Step Walkthrough (`src/chronoinfer/engine.py`)
+## Piecewise CUDA Graph Design (`PiecewiseExactRunner`)
 
-1. **Arrival Ingestion & Admission**: New requests are validated (`len(prompt_ids) >= 1`, `1 <= output_tokens <= 64`) and appended to `self.waiting`. Requests are admitted FIFO into `self.active` up to `context.max_active` (8). On admission, `ReplayPrefixCache.lookup()` checks for the longest 16-token-aligned prefix strictly shorter than `len(prompt)` seen earlier in the *same* replay; on a hit, the cached KV slice is copied into `PackedKVArena` and `state.cursor`/`state.seq_pos` advance immediately.
-2. **Speculative Draft Planning**: For each decoding request (`state.next_input is not None`), `propose_ngram_draft()` scans request-local `state.history` backward for the most recent trailing 4-gram match and proposes up to `min(7, remaining - 1)` continuation tokens. The total planned decode+draft token count (`planned_decode_tokens`) is passed to the scheduler.
-3. **Two-Clock Prefill Planning (`src/chronoinfer/scheduler.py`)**:
-   - When `decode_count == 0` (idle clock), prefill budget is `512` tokens.
-   - When `decode_count > 0` (busy clock), prefill budget is `max(96, 160 - planned_decode_tokens)`. Because T4 forward-pass latency scales with total packed tokens `n_new`, subtracting decode+draft tokens keeps mixed step latency tightly bounded (~53 ms).
-   - Pending prefill requests are prioritized by shortest-remaining-prefill-first with bounded step aging (`remaining - 32 * wait_steps`) so short prompts finish fast without starving older long prompts.
-4. **Packed Hybrid Execution**: All decode tokens, draft tokens, and scheduled prefill chunks are concatenated into a single `B=1` sequence `[1, n_new]` with per-token RoPE `position_ids`. `PackedKVArena.build_attention_mask()` constructs a `[1, 1, n_new, past_len + n_new]` boolean mask enforcing both strict request isolation (`q_owner == k_owner`) and causal ordering (`k_idx <= past_len + q_idx`). Only when a single clean request runs with `past_len == 0` or `n_new == 1` is the native `None` fast-path used.
-5. **Selective LM Head & Synchronous Emission**: `logits_to_keep` restricts the `151,936`-vocab projection to decode/draft tokens and finishing-prefill tokens. For each decoding request, target greedy argmax verifies the draft tokens sequentially, commits `accepted + 1` tokens synchronously via `emit(rid, int(tok))`, and marks any rejected draft columns dead (`owner = 0`) in O(1).
-6. **Prefix Storage & Lazy Compaction**: Completed prompts (`<= 512` tokens) or idle-step prefills store their aligned prefix KV blocks into `ReplayPrefixCache`. Completed requests release their arena columns; physical compaction runs lazily only when dead columns reach `1536` or capacity is exceeded.
+- **Capture Time & Memory**: Captures `M=1` (decode) and `M=128` (prefill chunk) once per model process in **~0.22 seconds** using a shared `torch.cuda.graphs.graph_pool_handle()` and pinned static buffers (`_pinned_refs`).
+- **Bit-Exactness Guarantee**:
+  - Pre-attention graph (`g_pre[i]`): `input_layernorm` -> `q_proj, k_proj, v_proj` -> `apply_rotary_pos_emb` using static `buf_cos, buf_sin`.
+  - Eager attention bridge: `cache.update(buf_k.clone(), buf_v.clone(), i)` on the request's exact `DynamicCache` followed by `sdpa_attention_forward(sa, buf_q, k_all, v_all, cm, dropout=0.0, scaling=sa.scaling)`.
+  - Post-attention graph (`g_post[i]`): residual + `o_proj` -> `post_attention_layernorm` -> SwiGLU `mlp` -> residual.
+  - Head graph (`g_head`): `norm` -> full `lm_head(h)[:, -1:, :]` (preserving exact cuBLAS `M`-shape).
+  - Verified at **0.0 max absolute logit difference** across all 28 layers and all 151,936 logits against eager `Qwen2ForCausalLM`.
+  - Includes an automatic startup self-check (`_self_check_bit_exact`) that falls back to eager if a mismatch ever occurs.
 
-## Cache Ownership & Replay Isolation
+## Two-Clock Exact Scheduler (`ExactTwoClockEngine.step`)
 
-- Every `make_engine(context, variant)` call constructs a brand-new `ChronoInferEngine`, `PackedKVArena`, and `ReplayPrefixCache`.
-- Zero prompt-derived state survives across warmup or timed replays.
-- Every token column in `PackedKVArena` has an explicit integer owner (`uid >= 1`, or `0` for dead/unowned). Cross-request attention is mathematically impossible under `q_owners[:, None] == all_owners[None, :]`.
-- Synthetic mock models without Qwen2 config attributes (such as `adapter-canary.json`) cleanly fall back to `_SimpleFallbackEngine`.
+1. **Admission & Exact Reuse**: Admits FIFO up to `max_active=8`. Checks replay-local `exact_prompt_outputs` (replaying up to 8 tokens/step for identical prompts) and `prefix_cache` (cloning 128-aligned `DynamicCache` snapshots strictly shorter than `len(prompt)`).
+2. **Protected Cohort (Gap Clock)**: Identifies active decoding requests admitted within 50 ms of the oldest active decoder (up to 4 streams). Advances every protected stream by 1 token per step (`~80 ms` for 4 streams).
+3. **Slot-Clearing Boost (Burst Clock)**: When `waiting` is nonempty behind 8 full active slots and no prefills remain, grants extra decode steps (`max_extra = 1` if `>= 3` protected decoders, else `4`, always `<= 8` commits/req/step) to the shortest-remaining decoding request to open an admission slot rapidly without inflating Pressure gaps.
+4. **Bounded Prefill Progress**: Interleaves `1` 128-token prefill chunk per step when `>= 3` protected streams are active (`~80 + 27 = ~107–115 ms` total step time -> **3.08x Pressure speedup**), or `2` chunks when `<= 2` protected streams are active.
+
+## Official In-Process vs Judge IPC Timing Note
+
+Local `benchmark/driver.py` timestamps `emit(rid, tok)` synchronously in-process using `time.perf_counter()`. The official judge runner timestamps commits on receipt over IPC from the worker process, applying identical IPC overhead to both baseline and optimized variants. No tokens are buffered before calling `emit`, and every replay starts with fresh engine, queue, KV, and prefix state.
