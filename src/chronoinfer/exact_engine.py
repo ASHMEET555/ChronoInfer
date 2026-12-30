@@ -699,10 +699,16 @@ class ExactTwoClockEngine:
         headroom_ms = max(0.0, self.cfg.target_step_budget_ms - est_decode_cost_ms - gap_overshoot_ms)
 
         # 3. Queue-saturated slot clearing: bound extra tokens by measured decode headroom
+        # while promoting at most one starved secondary decoder so no active stream starves.
         if self.waiting and not prefilling:
             for r in primary_decs:
                 if r.is_decoding():
                     self._run_decode_token(r, emit)
+            if secondary_decs:
+                starved = max(secondary_decs, key=lambda r: max(0.0, now_ms - r.last_emit_ms))
+                if (now_ms - starved.last_emit_ms) >= self.cfg.secondary_starvation_ms and starved.is_decoding():
+                    self._run_decode_token(starved, emit)
+                    headroom_ms = max(0.0, headroom_ms - max(self.ewma_decode_ms, 1.0))
             still_dec = [r for r in self.active if r.is_decoding()]
             if still_dec:
                 shortest = min(still_dec, key=lambda r: r.rem_tokens())
