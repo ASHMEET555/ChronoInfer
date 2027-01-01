@@ -8,8 +8,7 @@ _SRC_DIR = str(Path(__file__).resolve().parent / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from chronoinfer.config import default_ablation_config, default_optimized_config
-from chronoinfer.engine import ChronoInferEngine
+from chronoinfer.s5_engine import ChronoInferS5Engine, S5Config
 
 if TYPE_CHECKING:
     from transformers import Qwen2ForCausalLM
@@ -34,9 +33,16 @@ class Context(Protocol):
 
 
 def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> Engine:
-    """Create a fresh ChronoInfer engine for the requested variant."""
+    """Create a fresh bit-exact Session 5 ChronoInfer engine for the requested variant.
+
+    - "optimized": Bit-exact multi-row CUDA GEMV (B=1..8) + piecewise CUDA graphs +
+      preallocated KV with FP32 decode shadow + Triton fused elementwise ops +
+      cost-aware starvation-free two-clock scheduler + 128-aligned replay-local prefix cache.
+    - "ablation": Identical bit-exact batched execution engine with reference FIFO scheduling
+      (isolates the two-clock scheduler).
+    """
     if variant == "optimized":
-        return ChronoInferEngine(context, default_optimized_config())
+        return ChronoInferS5Engine(context, config=S5Config(use_two_clock_scheduler=True))
     if variant == "ablation":
-        return ChronoInferEngine(context, default_ablation_config())
+        return ChronoInferS5Engine(context, config=S5Config(use_two_clock_scheduler=False))
     raise ValueError(f"Unsupported variant: {variant!r}")
