@@ -42,6 +42,7 @@ class S5Config:
     use_speculative: bool = False  # Phase E experimental flag (verified sequential/batched)
     max_prefix_blocks: int = 32
     target_step_budget_ms: float = 65.0
+    secondary_promote_ms: float = 250.0
     aging_weight_tokens_per_ms: float = 0.25
 
     def to_dict(self) -> dict[str, Any]:
@@ -373,32 +374,39 @@ class ChronoInferS5Engine:
             self._admit()
             return
 
-        # 2. Simultaneous bit-exact batched decode of ALL active decoding streams (zero starvation!)
-        if self.cfg.use_speculative and not prefilling:
+        # 2. Mixed phase (both decoding and prefilling active):
+        # Decode the oldest `max_active // 2` streams together in one fast B<=4 exact batch
+        # (~29ms), plus any secondary decoder whose live gap >= secondary_promote_ms
+        # (anti-starvation), then run exactly 1 SRPF+aging prefill chunk (~27ms).
+        # Total step time stays ~60-75ms with zero secondary starvation.
+        if prefilling:
+            decoding.sort(key=lambda r: (r.admit_ms, r.uid))
+            primary_cap = max(1, self.max_active // 2)
+            dec_batch = list(decoding[:primary_cap])
+            for r in decoding[primary_cap:]:
+                if (now_ms - r.last_emit_ms) >= self.cfg.secondary_promote_ms:
+                    dec_batch.append(r)
+            self._run_decode_batch(dec_batch, emit)
+            self.active = [r for r in self.active if r.emitted < r.budget]
+            self._admit()
+
+            prefilling = [r for r in self.active if r.is_prefilling()]
+            if prefilling:
+                target_p = self._select_prefill(prefilling, self._now_ms())
+                self._run_prefill_chunk(target_p, emit)
+                self.active = [r for r in self.active if r.emitted < r.budget]
+                self._admit()
+            return
+
+        # 3. Pure decode phase (no prefills pending): decode ALL active streams simultaneously
+        # in one B<=8 exact batched pass (~42ms for 8 tokens -> 5.2ms/tok/req, zero starvation!)
+        if self.cfg.use_speculative:
             self._run_exact_spec_round(decoding, emit)
         else:
             self._run_decode_batch(decoding, emit)
 
         self.active = [r for r in self.active if r.emitted < r.budget]
         self._admit()
-
-        # 3. Cost-aware prefill interleaving: always bound to 1 chunk when >=3 streams decode
-        # so streaming inter-token gaps stay ~70-85ms; allow 2 chunks when <=2 streams decode
-        # and measured headroom fits 2 chunks cleanly.
-        prefilling = [r for r in self.active if r.is_prefilling()]
-        if prefilling:
-            dec_cost = self.ewma_batch_ms.get(len(decoding), 43.0)
-            headroom_ms = max(0.0, self.cfg.target_step_budget_ms - dec_cost)
-            n_chunks = 2 if (len(decoding) <= 2 and headroom_ms >= self.ewma_chunk_ms) else 1
-            for _ in range(n_chunks):
-                if not prefilling:
-                    break
-                target_p = self._select_prefill(prefilling, self._now_ms())
-                self._run_prefill_chunk(target_p, emit)
-                if not target_p.is_prefilling():
-                    prefilling.remove(target_p)
-            self.active = [r for r in self.active if r.emitted < r.budget]
-            self._admit()
 
     def stats(self) -> dict[str, int]:
         return {
