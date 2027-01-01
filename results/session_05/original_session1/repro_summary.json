@@ -1,0 +1,29 @@
+{
+  "commit": "24c0536b5a06575836cf2391b4630849a70228fd",
+  "gpu": "Tesla T4",
+  "torch": "2.12.0+cu126",
+  "transformers": "5.15.1",
+  "reproduced_3trial_public": {
+    "burst_baseline_ttft_ms": 7528.68,
+    "burst_optimized_ttft_ms": 782.35,
+    "burst_optimized_makespan_ms": 1448.73,
+    "burst_speedup": 9.62,
+    "burst_peak_mib": 3280.78,
+    "pressure_baseline_gap_ms": 362.47,
+    "pressure_optimized_gap_ms": 58.1,
+    "pressure_optimized_ttft_ms": 1821.89,
+    "pressure_optimized_makespan_ms": 2227.98,
+    "pressure_speedup": 6.24,
+    "pressure_peak_mib": 3222.96
+  },
+  "reproduced_stress_divergences": {
+    "stress_50_first10_exact_traces": "6/10",
+    "gate4_failing_traces": "0/4 (50/54 reqs)",
+    "failing_examples": [
+      "t00_natural_burst (5/6)",
+      "t02_math_burst (12/13)",
+      "t06_edge_bounds_burst (10/11)",
+      "t07_max_queue_24_burst (23/24)"
+    ]
+  }
+}
