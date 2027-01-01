@@ -7,9 +7,9 @@ Generates a frozen, reproducible 80-trace holdout suite (seed=80808) spanning:
 
 Supports chunked execution (`--start-idx`, `--end-idx`, `--trials`, `--variant`)
 so all 80 traces can be evaluated without hitting proxy timeouts, then merged
-into the official 70-point simulated technical score:
-  Total_70 = 30 * (exact_traces / 80) + mean_burst_20 + mean_pressure_20
-  where each trace's 20-pt score = 20 * clip(speedup - 1.0, 0, 1) if exact & guards pass else 0.
+into an exploratory 70-point estimate using evaluation.md's normalization.
+This historical suite sometimes uses three steady streams (not four), so it
+is not an official-envelope evaluation, even when run with three trials.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ for p in (str(ROOT), str(ROOT / "src")):
         sys.path.insert(0, p)
 
 from benchmark.driver import run_replay, run_warmup
+from benchmark.holdout_scoring import compute_official_score, trace_points
 from benchmark.metrics import evaluate_trial
 from benchmark.oracle import compute_oracle_for_workload
 from benchmark.prepare_inputs import TARGET, TARGET_REVISION
@@ -143,36 +144,15 @@ def build_frozen_80_holdout(tokenizer, seed: int = 80808) -> list[dict]:
     return traces
 
 
-def compute_official_score(records: list[dict]) -> dict:
-    total = len(records)
-    exact_traces = sum(1 for r in records if r["all_exact"])
-    guard_failures = sum(1 for r in records if not r["guard_passed"])
-    burst_recs = [r for r in records if not r["is_pressure"]]
-    press_recs = [r for r in records if r["is_pressure"]]
-    corr_30 = 30.0 * (exact_traces / max(1, total))
-    burst_20 = sum(r["points_20"] for r in burst_recs) / max(1, len(burst_recs))
-    press_20 = sum(r["points_20"] for r in press_recs) / max(1, len(press_recs))
-    return {
-        "total_traces": total,
-        "exact_traces": exact_traces,
-        "guard_failures": guard_failures,
-        "total_requests": sum(r["total_requests"] for r in records),
-        "exact_requests": sum(r["exact_requests"] for r in records),
-        "correctness_30": round(corr_30, 4),
-        "burst_20": round(burst_20, 4),
-        "pressure_20": round(press_20, 4),
-        "simulated_total_70": round(corr_30 + burst_20 + press_20, 4),
-    }
-
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=80808)
     ap.add_argument("--start-idx", type=int, default=0)
     ap.add_argument("--end-idx", type=int, default=80)
-    ap.add_argument("--trials", type=int, default=1)
+    ap.add_argument("--trials", type=int, default=3)
     ap.add_argument("--engine", choices=["session4", "session1"], default="session4")
-    ap.add_argument("--out-dir", type=Path, default=ROOT / "results" / "session_04_validation")
+    ap.add_argument("--out-dir", type=Path, default=ROOT / "results" / "holdout_replay")
     args = ap.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -236,7 +216,7 @@ def main() -> None:
             sp = b_m / max(o_m, 1e-6)
             guard = o_mk <= 1.25 * b_mk
 
-        pts = (20.0 * min(1.0, max(0.0, sp - 1.0))) if (all_exact and guard) else 0.0
+        pts = trace_points(b_m, o_m, all_exact and guard)
         rec = {
             "index": t["index"],
             "name": t["name"],

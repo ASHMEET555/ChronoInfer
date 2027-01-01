@@ -1,5 +1,7 @@
 # ChronoInfer Development Log
 
+> Historical Session 1 evidence; not the selected Session 4 engine. See [final measurement evidence](REPORT_EVIDENCE.md) for the current candidate.
+
 - **`4f9053e` — Kit Setup & Colab T4 Verification**: Committed organizer participant kit. Booted hosted Google Colab Tesla T4 (`14,912.7 MiB`, compute 7.5), ran `benchmark/setup_t4.py` (`torch==2.12.0+cu126`, `transformers==5.15.1`), downloaded pinned `Qwen/Qwen2.5-1.5B@8faed761d45a263340a0528343f099c05c9a4323`, verified smoke tokens `[15, 17, 17, 17]`.
 - **Isolated Reference Reproductions**: Reproduced official baseline (8,172 ms Burst / 326.5 ms Pressure), Ref A Akash (918.8 ms / 55.0 ms, 12/12), Ref B AstraInfer opt (1,241.8 ms / 52.1 ms, 12/12), and Ref B abl (1,494.8 ms / 53.3 ms, 11/12 Pressure).
 - **`971b329` — ChronoInfer v1**: Implemented unified `PackedKVArena`, `ReplayPrefixCache`, `TwoClockScheduler`, `propose_ngram_draft`, `ChronoInferEngine`, `OfficialBaselineEngine`, `submission.py`, independent oracle/driver/metrics/ablation/stress runners, and CPU unit tests. First T4 run hit 705.8 ms Burst / 58.9 ms Pressure on `busy_128_192`, but revealed 11/12 Pressure exactness on default config and 69/72 on stress.

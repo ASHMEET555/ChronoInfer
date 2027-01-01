@@ -1,5 +1,7 @@
 # Reference Reproduction Report (Colab T4)
 
+> Historical Session 1 evidence; not the selected Session 4 engine. See [final measurement evidence](REPORT_EVIDENCE.md) for the current candidate.
+
 Before designing ChronoInfer, we reproduced the official baseline and pinned public reference implementations in isolated subprocesses on the same hosted Google Colab NVIDIA Tesla T4 (`torch==2.12.0+cu126`, `transformers==5.15.1`, `Qwen/Qwen2.5-1.5B@8faed761d45a263340a0528343f099c05c9a4323`) against our independent B=1 128-chunk greedy oracle.
 
 ## Isolated 1-Trial Reproduction Table

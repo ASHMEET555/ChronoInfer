@@ -1,5 +1,7 @@
 # ChronoInfer — Session 4 Final Comprehensive Validation Report
 
+> Historical validation record retained; see [scoring correction](SCORING_CORRECTION.md). The corrected 80-trace estimate is **68.12/70**, not 66.2464/70; neither is an official three-trial score. The cumulative count mixes variants and an earlier scheduler. Use the separately identified final-engine suites for submission evidence.
+
 - **Branch**: `session-04-final-validation` (branched from `session-04-packed-recovery` @ `d6638a7a87fe6f8ceeee2e0fbf5d521dad387971`)
 - **Final Engine Commit**: `86e0aca` (Section-10-fixed `ExactTwoClockEngine` + general secondary anti-starvation promotion `secondary_starvation_ms=450.0`)
 - **Preserved Candidates (untouched)**: `v1-public-best` (`24c0536`), `v2-exact` (`c36e45d`), `session-03-optimization` (`1348b07`), `session-04-packed-recovery` (`d6638a7`), `main` (`8ea3aec`)

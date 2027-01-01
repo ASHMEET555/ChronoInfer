@@ -14,3 +14,6 @@ During initial research, three public competition repositories were inspected in
 - `AdityaRanjanSinha/Algorithmic-Inference-LLM-Theory-Track` (commit `e97d88c622fbbee9ba3cac30dc4398e8beae0df3`) — studied for FP16 cuBLAS batch non-invariance analysis and exactness probing methodology.
 
 No third-party competitor source files were copied, transplanted, or redistributed into ChronoInfer. All reported ChronoInfer benchmarks in `results/practice.json` were measured directly from ChronoInfer's own execution on a hosted Google Colab Tesla T4.
+
+## AI assistance and final evidence packaging
+Coding agents were used during iterative engine development, validation scripts, documentation and benchmark orchestration. The final packaging/scoring audit was AI-assisted; the measured engine and result artifacts were preserved from the final validation commit. The participant must personally review the provenance and document actual human and AI contributions in the required hand-typed report. No public competitor source was imported during this packaging change.

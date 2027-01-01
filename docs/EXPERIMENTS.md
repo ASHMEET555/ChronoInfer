@@ -1,5 +1,7 @@
 # Experiments & Ablation Analysis
 
+> Historical Session 1 evidence; not the selected Session 4 engine. See [final measurement evidence](REPORT_EVIDENCE.md) for the current candidate.
+
 All experiments were executed on a hosted Google Colab NVIDIA Tesla T4 (`torch==2.12.0+cu126`, `transformers==5.15.1`, `Qwen/Qwen2.5-1.5B@8faed761d45a263340a0528343f099c05c9a4323`). Full JSONL records live in [experiments/registry.jsonl](../experiments/registry.jsonl) and the latest ablation summary in [experiments/matrix.csv](../experiments/matrix.csv).
 
 ## Controlled Ablation Matrix (1-Trial Sweep, Post-Mask-Fix)
