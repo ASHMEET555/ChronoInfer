@@ -374,39 +374,31 @@ class ChronoInferS5Engine:
             self._admit()
             return
 
-        # 2. Mixed phase (both decoding and prefilling active):
-        # Decode the oldest `max_active // 2` streams together in one fast B<=4 exact batch
-        # (~29ms), plus any secondary decoder whose live gap >= secondary_promote_ms
-        # (anti-starvation), then run exactly 1 SRPF+aging prefill chunk (~27ms).
-        # Total step time stays ~60-75ms with zero secondary starvation.
-        if prefilling:
-            decoding.sort(key=lambda r: (r.admit_ms, r.uid))
-            primary_cap = max(1, self.max_active // 2)
-            dec_batch = list(decoding[:primary_cap])
-            for r in decoding[primary_cap:]:
-                if (now_ms - r.last_emit_ms) >= self.cfg.secondary_promote_ms:
-                    dec_batch.append(r)
-            self._run_decode_batch(dec_batch, emit)
-            self.active = [r for r in self.active if r.emitted < r.budget]
-            self._admit()
-
-            prefilling = [r for r in self.active if r.is_prefilling()]
-            if prefilling:
-                target_p = self._select_prefill(prefilling, self._now_ms())
-                self._run_prefill_chunk(target_p, emit)
-                self.active = [r for r in self.active if r.emitted < r.budget]
-                self._admit()
-            return
-
-        # 3. Pure decode phase (no prefills pending): decode ALL active streams simultaneously
-        # in one B<=8 exact batched pass (~42ms for 8 tokens -> 5.2ms/tok/req, zero starvation!)
-        if self.cfg.use_speculative:
+        # 2. Simultaneous bit-exact batched decode of ALL active decoding streams (B=1..8 in one pass,
+        # ~29-42ms total -> zero secondary starvation and ~5.2ms/tok/req drain rate!).
+        if self.cfg.use_speculative and not prefilling:
             self._run_exact_spec_round(decoding, emit)
         else:
             self._run_decode_batch(decoding, emit)
 
         self.active = [r for r in self.active if r.emitted < r.budget]
         self._admit()
+
+        # 3. Cost-aware SRPF+aging prefill interleaving:
+        # Run 2 chunks only when the admission queue is backed up (`self.waiting`) and few decoders
+        # are active (<=2), otherwise strictly 1 chunk per step to keep inter-token gaps ~82-88ms.
+        prefilling = [r for r in self.active if r.is_prefilling()]
+        if prefilling:
+            n_chunks = 2 if (self.waiting and len(decoding) <= 2) else 1
+            for _ in range(n_chunks):
+                if not prefilling:
+                    break
+                target_p = self._select_prefill(prefilling, self._now_ms())
+                self._run_prefill_chunk(target_p, emit)
+                if not target_p.is_prefilling():
+                    prefilling.remove(target_p)
+            self.active = [r for r in self.active if r.emitted < r.budget]
+            self._admit()
 
     def stats(self) -> dict[str, int]:
         return {

@@ -38,11 +38,11 @@ def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> 
     - "optimized": Bit-exact multi-row CUDA GEMV (B=1..8) + piecewise CUDA graphs +
       preallocated KV with FP32 decode shadow + Triton fused elementwise ops +
       cost-aware starvation-free two-clock scheduler + 128-aligned replay-local prefix cache.
-    - "ablation": Identical bit-exact batched execution engine with reference FIFO scheduling
-      (isolates the two-clock scheduler).
+    - "ablation": Identical engine with `use_exact_batched_gemv=False` (sequential B=1 decode
+      graphs), isolating the custom bit-exact multi-row CUDA GEMV kernel.
     """
     if variant == "optimized":
-        return ChronoInferS5Engine(context, config=S5Config(use_two_clock_scheduler=True))
+        return ChronoInferS5Engine(context, config=S5Config(use_exact_batched_gemv=True))
     if variant == "ablation":
-        return ChronoInferS5Engine(context, config=S5Config(use_two_clock_scheduler=False))
+        return ChronoInferS5Engine(context, config=S5Config(use_exact_batched_gemv=False))
     raise ValueError(f"Unsupported variant: {variant!r}")
