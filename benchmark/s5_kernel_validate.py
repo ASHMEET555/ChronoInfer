@@ -58,6 +58,7 @@ def bench_us(fn, warmup: int = 10, iters: int = 50) -> float:
     return round(s.elapsed_time(e) * 1000.0 / iters, 2)
 
 
+@torch.inference_mode()
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "results" / "session_05" / "kernel_validation" / "gemv_validation.json")
