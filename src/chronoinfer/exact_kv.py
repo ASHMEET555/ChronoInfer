@@ -157,6 +157,40 @@ class RequestExactKV:
         out = torch.matmul(probs, self.shadow_v[layer_idx, :, :, :end, :])
         return out.to(self.dtype).transpose(1, 2).contiguous()
 
+    def attend_decode_staged_f32(
+        self,
+        layer_idx: int,
+        end: int,
+        k_sf_row: torch.Tensor,
+        v_row: torch.Tensor,
+        q_sf: torch.Tensor,
+        out_buf: torch.Tensor,
+    ) -> None:
+        """Fast staged FP32 decode attention writing directly into `out_buf` [1, H, 1, D] FP32."""
+        assert self.shadow_k is not None and self.shadow_v is not None
+        prev_n = self.shadow_n[layer_idx]
+        if prev_n == end - 1:
+            self.shadow_k[layer_idx, 0, :, prev_n, :].copy_(k_sf_row)
+            self.shadow_v[layer_idx, 0, :, prev_n, :].copy_(v_row)
+            self.shadow_n[layer_idx] = end
+        else:
+            k_slice = self.kv[layer_idx, 0, :, :, :end, :]
+            v_slice = self.kv[layer_idx, 1, :, :, :end, :]
+            sk_dst = self.shadow_k[layer_idx, :, :, :end, :]
+            sk_dst.view(1, self.num_kv_heads, self.groups, end, self.head_dim).copy_(
+                k_slice.unsqueeze(2).expand(1, self.num_kv_heads, self.groups, end, self.head_dim)
+            )
+            sk_dst.mul_(self.sf)
+            sv_dst = self.shadow_v[layer_idx, :, :, :end, :]
+            sv_dst.view(1, self.num_kv_heads, self.groups, end, self.head_dim).copy_(
+                v_slice.unsqueeze(2).expand(1, self.num_kv_heads, self.groups, end, self.head_dim)
+            )
+            self.shadow_n[layer_idx] = end
+
+        scores = torch.matmul(q_sf, self.shadow_k[layer_idx, :, :, :end, :].transpose(-2, -1))
+        probs = torch.softmax(scores, dim=-1)
+        torch.matmul(probs, self.shadow_v[layer_idx, :, :, :end, :], out=out_buf)
+
     def snapshot_fp16(self, length: int) -> torch.Tensor:
         """Clone [L, 2, 1, H_kv, length, D] for immutable replay-local prefix cache."""
         return self.kv[:, :, :, :, :length, :].clone()

@@ -41,7 +41,7 @@ class S5Config:
     use_srpf_prefill: bool = True
     use_speculative: bool = False  # Phase E experimental flag (verified sequential/batched)
     max_prefix_blocks: int = 32
-    target_step_budget_ms: float = 85.0
+    target_step_budget_ms: float = 65.0
     aging_weight_tokens_per_ms: float = 0.25
 
     def to_dict(self) -> dict[str, Any]:
@@ -382,14 +382,14 @@ class ChronoInferS5Engine:
         self.active = [r for r in self.active if r.emitted < r.budget]
         self._admit()
 
-        # 3. Cost-aware prefill interleaving: fit 1-2 oracle-aligned 128-token chunks
-        # inside remaining step budget based on measured batched decode + chunk EWMA
+        # 3. Cost-aware prefill interleaving: always bound to 1 chunk when >=3 streams decode
+        # so streaming inter-token gaps stay ~70-85ms; allow 2 chunks when <=2 streams decode
+        # and measured headroom fits 2 chunks cleanly.
         prefilling = [r for r in self.active if r.is_prefilling()]
         if prefilling:
             dec_cost = self.ewma_batch_ms.get(len(decoding), 43.0)
             headroom_ms = max(0.0, self.cfg.target_step_budget_ms - dec_cost)
-            # Run at least 1 chunk per step for steady TTFT progress; 2 chunks when headroom allows
-            n_chunks = max(1, min(2, int(headroom_ms // max(self.ewma_chunk_ms, 1.0))))
+            n_chunks = 2 if (len(decoding) <= 2 and headroom_ms >= self.ewma_chunk_ms) else 1
             for _ in range(n_chunks):
                 if not prefilling:
                     break

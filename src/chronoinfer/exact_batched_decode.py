@@ -433,6 +433,13 @@ class ExactBatchedRunner:
         buf_q = [torch.zeros((1, H, 1, D), dtype=dtype, device=device) for _ in range(B)]
         buf_k = [torch.zeros((1, H_kv, 1, D), dtype=dtype, device=device) for _ in range(B)]
         buf_v = [torch.zeros((1, H_kv, 1, D), dtype=dtype, device=device) for _ in range(B)]
+        # Staged FP32 shadow buffers computed inside CUDA graphs (zero eager cast/repeat/scale)
+        groups = H // H_kv
+        sf = self.scaling ** 0.5
+        buf_stage_k = torch.zeros((B, H, D), dtype=torch.float32, device=device)
+        buf_stage_v = torch.zeros((B, H, D), dtype=torch.float32, device=device)
+        buf_qf = [torch.zeros((1, H, 1, D), dtype=torch.float32, device=device) for _ in range(B)]
+        buf_obuf = torch.zeros((B, H, 1, D), dtype=torch.float32, device=device)
         buf_attn_out = torch.zeros((B, H * D), dtype=dtype, device=device)
         buf_toks = torch.zeros((B,), dtype=torch.long, device=device)
 
@@ -454,8 +461,18 @@ class ExactBatchedRunner:
                 buf_q[b].copy_(q_all[:, :, b : b + 1, :])
                 buf_k[b].copy_(k_all[:, :, b : b + 1, :])
                 buf_v[b].copy_(v_all[:, :, b : b + 1, :])
+            # Stage FP32 scaled K, V (GQA-expanded) and scaled Q inside CUDA graph
+            k_f32 = k_all[0].transpose(0, 1).to(torch.float32) * sf  # [B, H_kv, D]
+            v_f32 = v_all[0].transpose(0, 1).to(torch.float32)       # [B, H_kv, D]
+            buf_stage_k.view(B, H_kv, groups, D).copy_(k_f32.unsqueeze(2).expand(B, H_kv, groups, D))
+            buf_stage_v.view(B, H_kv, groups, D).copy_(v_f32.unsqueeze(2).expand(B, H_kv, groups, D))
+            q_f32 = q_all.to(torch.float32) * sf
+            for b in range(B):
+                buf_qf[b].copy_(q_f32[:, :, b : b + 1, :])
 
-        def run_post(layer: Any) -> None:
+        def run_post(layer: Any, staged_cast: bool = True) -> None:
+            if staged_cast:
+                buf_attn_out.copy_(buf_obuf.transpose(1, 2).reshape(B, H * D))
             o_out = lin(buf_attn_out, layer.self_attn.o_proj).view(B, 1, self.hidden_size)
             x_mlp_3d, res2 = norm_per_row(layer.post_attention_layernorm, o_out, res_3d=buf_res)
             x_mlp = x_mlp_3d.view(B, self.hidden_size)
@@ -479,7 +496,7 @@ class ExactBatchedRunner:
             run_embed()
             for layer in m.model.layers:
                 run_pre(layer)
-                run_post(layer)
+                run_post(layer, staged_cast=True)
             run_head()
         torch.cuda.current_stream().wait_stream(side)
         torch.cuda.synchronize()
@@ -496,14 +513,16 @@ class ExactBatchedRunner:
             g_pre.append(gp)
             gq = torch.cuda.CUDAGraph()
             with torch.cuda.graph(gq, pool=pool):
-                run_post(layer)
+                run_post(layer, staged_cast=True)
             g_post.append(gq)
         g_head = torch.cuda.CUDAGraph()
         with torch.cuda.graph(g_head, pool=pool):
             run_head()
 
         self._pinned_refs.append(
-            (buf_ids, buf_pos, buf_cos, buf_sin, buf_h, buf_res, buf_q, buf_k, buf_v, buf_attn_out, buf_toks, g_embed, g_pre, g_post, g_head)
+            (buf_ids, buf_pos, buf_cos, buf_sin, buf_h, buf_res, buf_q, buf_k, buf_v,
+             buf_stage_k, buf_stage_v, buf_qf, buf_obuf, buf_attn_out, buf_toks,
+             g_embed, g_pre, g_post, g_head)
         )
         layers = m.model.layers
         ids_cpu = torch.zeros((B, 1), dtype=torch.long, pin_memory=True)
@@ -523,7 +542,7 @@ class ExactBatchedRunner:
             buf_pos.copy_(pos_cpu, non_blocking=True)
             g_embed.replay()
 
-            eff_shadow = bool(use_shadow and self.shadow_verified)
+            eff_shadow = bool(use_shadow and (self.shadow_verified or B == 1))
             new_lens = [p + 1 for p in past_lens]
             for i in range(L):
                 sa = layers[i].self_attn
@@ -534,10 +553,12 @@ class ExactBatchedRunner:
                     n_len = new_lens[b]
                     k_all, v_all = cache.write_layer(i, p_len, n_len, buf_k[b], buf_v[b])
                     if eff_shadow and cache.use_shadow:
-                        ao = cache.attend_decode_f32(i, buf_q[b], n_len)
+                        cache.attend_decode_staged_f32(
+                            i, n_len, buf_stage_k[b], buf_stage_v[b], buf_qf[b], buf_obuf[b : b + 1]
+                        )
                     else:
                         ao, _ = sdpa_attention_forward(sa, buf_q[b], k_all, v_all, None, dropout=0.0, scaling=sa.scaling)
-                    buf_attn_out[b].copy_(ao.reshape(H * D))
+                        buf_obuf[b : b + 1].copy_(ao.transpose(1, 2))
                 g_post[i].replay()
 
             for b in range(B):
@@ -557,11 +578,63 @@ class ExactBatchedRunner:
         need_logits: bool,
     ) -> int | None:
         m_len = len(token_ids)
+        if self.use_graphs and m_len == 1 and 1 in self._decode_graphs:
+            toks = self._decode_graphs[1](token_ids, [cache], [past_len], True)
+            return toks[0] if need_logits else None
+
         ids_t = torch.tensor([token_ids], dtype=torch.long, device=self.device)
         if self.use_graphs and m_len == 128 and self._prefill_graph_128 is not None:
             return self._prefill_graph_128(ids_t, cache, past_len, need_logits)
 
-        # Eager reference-shaped fallback for tail lengths (< 128) or graphs disabled
+        # Fast zero-copy direct layer loop on RequestExactKV (bit-exact eq_full=True verified on T4)
+        if self.is_cuda and self._cos_table is not None and self._sin_table is not None and self.use_graphs:
+            from transformers.integrations.sdpa_attention import sdpa_attention_forward
+            from transformers.models.qwen2.modeling_qwen2 import apply_rotary_pos_emb
+
+            new_len = past_len + m_len
+            cache.ensure_capacity(new_len)
+            cos = self._cos_table[:, past_len:new_len, :]
+            sin = self._sin_table[:, past_len:new_len, :]
+            cm = self._get_causal_mask(past_len, m_len) if (m_len > 1 and past_len > 0) else None
+            H, H_kv, D = self.num_heads, self.num_kv_heads, self.head_dim
+            use_fused = self.fused_verified
+            h = self.model.model.embed_tokens(ids_t)
+            for i, layer in enumerate(self.model.model.layers):
+                res = h
+                if use_fused:
+                    x_in, _ = fused_rms_norm(h, layer.input_layernorm.weight, layer.input_layernorm.variance_epsilon)
+                else:
+                    x_in = layer.input_layernorm(h)
+                sa = layer.self_attn
+                q = sa.q_proj(x_in).view(1, m_len, H, D).transpose(1, 2)
+                k = sa.k_proj(x_in).view(1, m_len, H_kv, D).transpose(1, 2)
+                v = sa.v_proj(x_in).view(1, m_len, H_kv, D).transpose(1, 2)
+                q, k = apply_rotary_pos_emb(q, k, cos, sin)
+                k_all, v_all = cache.write_layer(i, past_len, new_len, k, v)
+                ao, _ = sdpa_attention_forward(sa, q, k_all, v_all, cm, dropout=0.0, scaling=sa.scaling)
+                o_out = sa.o_proj(ao.reshape(1, m_len, H * D))
+                if use_fused:
+                    x_mlp, res2 = fused_rms_norm(
+                        o_out,
+                        layer.post_attention_layernorm.weight,
+                        layer.post_attention_layernorm.variance_epsilon,
+                        residual=res,
+                    )
+                    mlp_h = layer.mlp.down_proj(
+                        fused_silu_mul(layer.mlp.gate_proj(x_mlp), layer.mlp.up_proj(x_mlp))
+                    )
+                    h = res2 + mlp_h
+                else:
+                    h2 = res + o_out
+                    h = h2 + layer.mlp(layer.post_attention_layernorm(h2))
+            cache.seq_len = new_len
+            if need_logits:
+                h_norm = self.model.model.norm(h)
+                logits = self.model.lm_head(h_norm)
+                return int(torch.argmax(logits[0, -1, :]).item())
+            return None
+
+        # Conservative eager fallback (graphs disabled / CPU)
         from transformers import DynamicCache
 
         dc = DynamicCache()

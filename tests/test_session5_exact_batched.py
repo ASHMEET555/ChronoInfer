@@ -34,7 +34,7 @@ def test_s5_engine_cpu_contract_and_prefix_isolation():
             b, s = input_ids.shape
             logits = torch.zeros((b, s, 32), dtype=torch.float32)
             # Deterministic next token depending on last input token
-            nxt = (int(input_ids[0, -1].item()) + 1) % 31 + 1
+            nxt = (int(input_ids[0, -1].item()) % 31) + 1
             logits[:, :, nxt] = 10.0
             return SimpleNamespace(logits=logits, past_key_values="dummy_kv")
 
