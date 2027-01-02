@@ -132,16 +132,6 @@ class PackedKVArena:
         self.used = end
         self.live_count += plen
 
-    def replace_uid_kv(self, uid: int, new_kv: torch.Tensor, live_uids: set[int]) -> None:
-        """Replace all KV columns owned by `uid` with an oracle-exact KV tensor."""
-        self.release_uid(uid)
-        self.append_prefix(uid, new_kv, live_uids)
-
-    def overwrite_column(self, col_idx: int, key_vec: torch.Tensor, val_vec: torch.Tensor) -> None:
-        """Overwrite a single KV column across all layers (shape [L, 1, H_kv, 1, D])."""
-        self.buf[0, :, :, :, col_idx : col_idx + 1, :].copy_(key_vec)
-        self.buf[1, :, :, :, col_idx : col_idx + 1, :].copy_(val_vec)
-
     def extract_uid_kv(self, uid: int, max_tokens: int | None = None) -> torch.Tensor:
         indices = [i for i, o in enumerate(self.owners) if o == uid]
         if max_tokens is not None:

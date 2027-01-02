@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="420" rx="14" fill="#0b1120"/>
+  <text x="28" y="34" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">ChronoInfer Session 5 — Exact Multi-Row Execution Architecture</text>
+  <text x="28" y="54" font-family="Consolas, monospace" font-size="12" fill="#94a3b8">src/chronoinfer/{s5_engine.py, exact_batched_decode.py, exact_gemv.py, exact_kv.py, exact_fused.py}</text>
+
+  <!-- Row 1: Admission & Scheduler -->
+  <rect x="28" y="82" width="170" height="68" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="42" y="106" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Incoming Requests</text>
+  <text x="42" y="124" font-family="Consolas, monospace" font-size="11" fill="#94a3b8">step(arrivals, emit)</text>
+  <text x="42" y="140" font-family="Consolas, monospace" font-size="11" fill="#38bdf8">budget in [1, 64]</text>
+
+  <line x1="198" y1="116" x2="232" y2="116" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="234" y="82" width="215" height="68" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="248" y="106" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Admission &amp; Prefix Cache</text>
+  <text x="248" y="124" font-family="Consolas, monospace" font-size="11" fill="#94a3b8">FIFO, max 8 active slots</text>
+  <text x="248" y="140" font-family="Consolas, monospace" font-size="11" fill="#34d399">128-aligned replay-local KV</text>
+
+  <line x1="449" y1="116" x2="483" y2="116" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="485" y="82" width="265" height="68" rx="8" fill="#1e293b" stroke="#818cf8" stroke-width="1.5"/>
+  <text x="499" y="106" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Two-Clock Scheduler (s5_engine.py)</text>
+  <text x="499" y="124" font-family="Consolas, monospace" font-size="11" fill="#cbd5e1">1) All active decoders in B=1..8</text>
+  <text x="499" y="140" font-family="Consolas, monospace" font-size="11" fill="#a5b4fc">2) 1 SRPF+aging chunk (2 if queue&gt;0 &amp; D&lt;=2)</text>
+
+  <line x1="750" y1="116" x2="784" y2="116" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="786" y="82" width="306" height="68" rx="8" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="800" y="106" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Startup Self-Check &amp; Fallbacks</text>
+  <text x="800" y="124" font-family="Consolas, monospace" font-size="11" fill="#fbbf24">56-case GEMV bitwise check + B=4 check</text>
+  <text x="800" y="140" font-family="Consolas, monospace" font-size="11" fill="#94a3b8">Auto fallback to exact B=1 / eager</text>
+
+  <!-- Split to Prefill & Decode Paths -->
+  <line x1="560" y1="150" x2="260" y2="196" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="650" y1="150" x2="760" y2="196" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Left Path: Reference-Shaped Prefill -->
+  <rect x="28" y="198" width="460" height="106" rx="10" fill="#111c33" stroke="#10b981" stroke-width="1.5"/>
+  <text x="44" y="222" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#34d399">Reference-Shaped 128-Token Prefill Path</text>
+  <text x="44" y="244" font-family="Consolas, monospace" font-size="11.5" fill="#e2e8f0">- M=128 full chunks: Piecewise CUDA Graph + Triton Fused Ops</text>
+  <text x="44" y="264" font-family="Consolas, monospace" font-size="11.5" fill="#e2e8f0">- M in [2..127] tails: Zero-copy direct loop on RequestExactKV</text>
+  <text x="44" y="284" font-family="Consolas, monospace" font-size="11.5" fill="#e2e8f0">- M=1 tail: Reuses captured B=1 decode CUDA graph (full lm_head)</text>
+
+  <!-- Right Path: Exact Batched Decode -->
+  <rect x="520" y="198" width="572" height="106" rx="10" fill="#111c33" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="536" y="222" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#38bdf8">Exact Multi-Row Batched Decode Path (B = 1..8)</text>
+  <text x="536" y="244" font-family="Consolas, monospace" font-size="11.5" fill="#e2e8f0">- Custom NVRTC CUDA GEMV (exact_gemv.py): 1x weight read, 0 ULP diff</text>
+  <text x="536" y="264" font-family="Consolas, monospace" font-size="11.5" fill="#e2e8f0">- Per-row bit-exact RMSNorm + Piecewise CUDA Graphs (shared pool)</text>
+  <text x="536" y="284" font-family="Consolas, monospace" font-size="11.5" fill="#e2e8f0">- Request-isolated RequestExactKV + staged FP32 decode shadow</text>
+
+  <!-- Convergence to Emission -->
+  <line x1="260" y1="304" x2="480" y2="342" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="760" y1="304" x2="640" y2="342" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="234" y="344" width="652" height="54" rx="8" fill="#1e293b" stroke="#34d399" stroke-width="1.5"/>
+  <text x="256" y="368" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Greedy Argmax (Lowest-ID Tie-Breaking)  ->  Synchronous Streaming emit(request_id, token_id)</text>
+  <text x="256" y="388" font-family="Consolas, monospace" font-size="11" fill="#94a3b8">Immediate emission on host readiness | Max 8 commits/req/step | Cache freed on budget completion</text>
+</svg>

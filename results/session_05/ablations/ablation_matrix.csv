@@ -1,0 +1,8 @@
+candidate,init_warmup_s,burst_exact,burst_p95_ttft_ms,burst_makespan_ms,burst_forwards,burst_batched_passes,burst_peak_mib,press_exact,press_p95_gap_ms,press_p95_ttft_ms,press_makespan_ms,press_forwards,press_peak_mib,gate4_traces,gate4_reqs,gemv_verified,batched_verified
+S5-M0_s1_original,0.41,12/12,940.38,1554.85,30,0,3296.3,12/12,58.41,1789.54,2239.84,44,3223.0,0/4,50/54,0,0
+S5-M1_exact_eager_no_gemv,0.5,12/12,6679.36,12472.61,76,0,3190.0,12/12,456.71,13066.72,14640.62,118,3448.2,4/4,54/54,0,0
+S5-M2_exact_b1_graphs_no_gemv,2.54,12/12,3539.91,6115.31,77,0,4282.9,12/12,175.72,6670.29,7591.47,118,4699.1,4/4,54/54,0,0
+S5-M3_gemv_graphs_fifo,10.66,12/12,2125.44,3307.21,82,50,4170.0,12/12,85.04,3156.14,3861.13,118,4720.9,4/4,54/54,1,1
+S5-M4_gemv_graphs_spec_sched,0.4,12/12,1655.4,2909.46,89,57,4261.7,12/12,104.61,3349.47,4067.28,118,4721.3,4/4,54/54,1,1
+S5-M5_gemv_graphs_twoclock,0.39,12/12,1628.73,2719.51,77,47,4305.8,12/12,104.7,3228.01,3929.56,118,4721.3,4/4,54/54,1,1
+S5-M7_no_prefix_cache,0.39,12/12,1864.71,2862.99,84,49,4215.6,12/12,82.38,3145.9,3847.24,118,4373.8,4/4,54/54,1,1
